@@ -1848,9 +1848,11 @@ class ReachWorker(threading.Thread):
                 results = {k: v for k, v in pool.map(self.probe, targets)
                            if not any(k == (t[0], self.label(*t[1:])) for t in self.skip)}
                 ok = {op: any(r is not None for (o, _), r in results.items() if o == op) for op in ops}
-                for op in ops:
-                    self.fails[op] = 0 if ok[op] else self.fails.get(op, 0) + 1
                 internet = any(ok.values())
+                for op in ops:
+                    # Hiçbir hedefe ulaşılamayan tur genel kesintidir (internet kesintisi ayrıca izleniyor);
+                    # sayaçlar sıfırlanır ki kesinti biterken önce dönen operatör ötekileri "kesik" göstermesin
+                    self.fails[op] = 0 if ok[op] or not internet else self.fails.get(op, 0) + 1
                 now = time.time()
                 for op in ops:
                     if self.fails[op] >= REACH_FAILS and op not in self.down:
