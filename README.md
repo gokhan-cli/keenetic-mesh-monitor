@@ -10,7 +10,7 @@ Keenetic controller (RCI) → keenetic-exporter → Prometheus (90 gün) → Gra
 
 ## 1. Router'da izleme kullanıcısı
 
-Kullanıcılar ve erişim → Kullanıcı oluştur:
+Kullanıcılar ve Erişim → Kullanıcı oluştur:
 - Ad: `monitor`, güçlü şifre
 - Yalnızca **Web arayüzü** erişimi
 - **"Sistem ayarlarının kaydedilmesini engelle"** açık kalsın (salt-okuma için)

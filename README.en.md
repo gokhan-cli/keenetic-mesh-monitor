@@ -10,7 +10,7 @@ Keenetic controller (RCI) → keenetic-exporter → Prometheus (90 days) → Gra
 
 ## 1. Monitoring user on the router
 
-Users and access → Create user:
+Users and Access → Create user:
 - Name: `monitor`, a strong password
 - **Web interface** access only
 - Keep **"Prohibit saving system settings"** enabled (read-only)
