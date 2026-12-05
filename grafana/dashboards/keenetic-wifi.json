@@ -1214,7 +1214,7 @@
       "gridPos": {
         "x": 0,
         "y": 70,
-        "w": 24,
+        "w": 12,
         "h": 8
       },
       "description": "Wi-Fi radyolarının sıcaklığı (router'ın bildirdiği). Normalde 50–65 °C; trafik arttıkça yükselir. 80 °C üzeri 15 dk sürerse Telegram uyarısı gelir: cihazın havalandırmasını ve üstünün açık olduğunu kontrol edin.",
@@ -1270,6 +1270,152 @@
         "tooltip": {
           "mode": "multi"
         }
+      }
+    },
+    {
+      "id": 52,
+      "type": "table",
+      "title": "Radar algılamaları (seçili aralık)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Router günlüğündeki DFS radar algılamaları. Arka plan: router kanalı dinlerken buldu, o kanal 30 dk kullanılamaz; çalışılan kanal etkilenmez. Çalışılan kanal: 5 GHz başka kanala geçer, genişlik düşebilir. Sayı, exporter'ın çalıştığı süre içindekileri gösterir.",
+      "gridPos": {
+        "x": 12,
+        "y": 70,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "max by (device, channel, detector) (max_over_time(keenetic_radio_dfs_radar_last_seen_seconds[$__range])) * 1000"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "format": "table",
+          "instant": true,
+          "expr": "round(sum by (device, channel, detector) (increase(keenetic_radio_dfs_radar_detections_total[$__range])))"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "Value #A",
+                "config": {
+                  "id": "greater",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "Value #A": 0,
+              "device": 1,
+              "channel": 2,
+              "detector": 3,
+              "Value #B": 4
+            },
+            "renameByName": {
+              "Value #A": "Son algılama",
+              "device": "Cihaz",
+              "channel": "Kanal",
+              "detector": "Nerede",
+              "Value #B": "Sayı"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Son algılama",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Son algılama"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeAsLocal"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Nerede"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "RDD2": {
+                        "text": "Arka plan"
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "RDD[01]",
+                      "result": {
+                        "text": "Çalışılan kanal",
+                        "color": "orange"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
       }
     },
     {

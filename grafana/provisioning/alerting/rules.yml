@@ -126,6 +126,35 @@ groups:
               conditions:
                 - evaluator: { type: lt, params: [1] }
 
+      - uid: keenetic-dfs-radar
+        title: Radar algılandı
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        # Kanal başına tek mesaj; radar 10 dakika içinde tekrarlarsa yeni mesaj gelmez
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "📡 Radar algılandı: {{ .Labels.device }}{{ if .Labels.channel }} kanal {{ .Labels.channel }}{{ end }}"
+          description: "{{ if eq .Labels.detector \"RDD2\" }}Router arka planda {{ if .Labels.channel }}kanal {{ .Labels.channel }}'i{{ else }}bir DFS kanalını{{ end }} dinlerken radar algıladı. O kanal 30 dakika kullanılamaz; şu an kullanılan kanal etkilenmez.{{ else }}Router'ın kullandığı {{ if .Labels.channel }}kanal {{ .Labels.channel }}'de{{ else }}5 GHz kanalında{{ end }} radar algılandı. 5 GHz başka kanala geçer; bağlantı kısa süre kopabilir, kanal genişliği düşebilir.{{ end }} Sık tekrarlanırsa 5 GHz'i radar görülmeyen bir kanala sabitleyin (Wi-Fi dashboard'unda Radar algılamaları tablosu)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Router günlüğündeki "DFS radar detected" satırları; son 10 dakikadakiler
+              expr: 'keenetic_radio_dfs_radar_last_seen_seconds > time() - 600'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
       - uid: keenetic-internet-down
         title: İnternet bağlantısı yok
         condition: B

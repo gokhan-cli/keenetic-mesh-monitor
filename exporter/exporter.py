@@ -162,6 +162,15 @@ LOG_MALICIOUS = re.compile(r"malicious request: (.*) \[([0-9A-Fa-f.:]+)\]\.?$")
 # https://{http/rci}@203.0.113.7:PPPoE0/ agent Edge 155.0.0 on Windows 10 via browser-direct].
 LOG_LOGIN = re.compile(r"started a user session \[([^#\s]+)#\d+\((\w+)\) from ([\w+]+)://\{[^}]*\}@(.+):([^:/]*)/ "
                           r"agent (.*?) on (.*?) via ([\w-]+)\]")
+# DFS radar algılamaları (MediaTek sürücüsü). Radar satırı kanal içermez: RDD2 arka plan
+# dedektörüdür (zero-wait), radarı o an dinlenen kanalda (son "Off-Channel CAC started")
+# bulur; diğer dedektörler çalışılan kanalda (son "channel switched to") bulur.
+# "WifiMaster1/AccessPoint0": BSS(rai0) DFS Off-Channel CAC started, channel 116 (80M), 10 minutes.
+# "WifiMaster1/AccessPoint0": BSS(rai0) channel switched to 52 (DFS ZeroWait rule).
+# "WifiMaster1/AccessPoint0": BSS(rai0) DFS radar detected on RDD2.
+LOG_DFS_CAC = re.compile(r'"(WifiMaster\d+)[^"]*": BSS\(\w+\) DFS (?:Off-Channel )?CAC started, channel (\d+)')
+LOG_DFS_SWITCH = re.compile(r'"(WifiMaster\d+)[^"]*": BSS\(\w+\) channel switched to (\d+)')
+LOG_DFS_RADAR = re.compile(r'"(WifiMaster\d+)[^"]*": BSS\(\w+\) DFS radar detected on (\w+)')
 # Keenetic bulutu üzerinden gelen oturumlar: mobil uygulama ve uzaktan yönetim
 # (gerçek kaynak IP görünmez, bulut sunucusunun adresi görünür)
 CLOUD_VIA = {"mobile-app", "rmm-cloud"}
@@ -1002,7 +1011,16 @@ class MeshCollector:
             seen_at[key] = max(seen_at.get(key, 0), at)
         for key, at in seen_at.items():
             issue_last.add_metric(list(key), at)
-        yield from (seen, bans, bad, info, until, msgs, last, login, issues, issue_last)
+        L = ["device", "interface", "channel", "detector"]
+        radar = CounterMetricFamily("keenetic_radio_dfs_radar_detections",
+                                    "Router günlüğündeki DFS radar algılamaları (RDD2 = arka plan dedektörü)",
+                                    labels=L)
+        radar_last = GaugeMetricFamily("keenetic_radio_dfs_radar_last_seen_seconds",
+                                       "Radarın son algılandığı zaman (unix)", labels=L)
+        for key, n, at in self.logs.radar_snapshot():
+            radar.add_metric(list(key), n)
+            radar_last.add_metric(list(key), at)
+        yield from (seen, bans, bad, info, until, msgs, last, login, issues, issue_last, radar, radar_last)
 
     # ---------- yazılım sürümleri / güncellemeler ----------
     def _firmware(self):
@@ -1509,6 +1527,8 @@ class LogWorker(DeviceWorker):
         self.logins = []   # yönetici girişleri (en yeni sonda)
         self.last_id = {}  # cihaz -> işlenen son satır numarası
         self.issues = {}   # (cihaz, sürüm, düzey, kaynak, imza) -> sayaç
+        self.dfs_ctx = {}  # (cihaz, radyo) -> {"cac": dinlenen kanal, "op": çalışılan kanal}
+        self.radar = {}    # (cihaz, radyo, kanal, dedektör) -> sayaç
 
     @staticmethod
     def _lines(client, n):
@@ -1554,6 +1574,7 @@ class LogWorker(DeviceWorker):
                 try:
                     at = self._time(x["timestamp"], clock, now)
                     self._issue(device, version, x, at, 0 if first else 1, at < boot + LOG_ISSUE_BOOT)
+                    self._dfs(device, x["message"]["message"], at, 0 if first else 1)
                     self.handle(device, x["message"]["message"], at)
                 except Exception as e:
                     log.warning("günlük satırı işlenemedi: %s", e)
@@ -1576,6 +1597,23 @@ class LogWorker(DeviceWorker):
                                     {"n": 0, "pending": 0, "last": 0})
         st["pending"] += count
         st["last"] = max(st["last"], at)
+
+    def _dfs(self, device, msg, at, count):
+        if "BSS(" not in msg:
+            return
+        if m := LOG_DFS_CAC.search(msg):
+            self.dfs_ctx.setdefault((device, m.group(1)), {})["cac"] = m.group(2)
+        elif m := LOG_DFS_SWITCH.search(msg):
+            self.dfs_ctx.setdefault((device, m.group(1)), {})["op"] = m.group(2)
+        elif m := LOG_DFS_RADAR.search(msg):
+            iface, detector = m.group(1, 2)
+            ctx = self.dfs_ctx.get((device, iface), {})
+            channel = ctx.get("cac" if detector == "RDD2" else "op", "")
+            st = self.radar.setdefault((device, iface, channel, detector), {"n": 0, "pending": 0, "last": 0})
+            st["pending"] += count
+            st["last"] = max(st["last"], at)
+            if time.time() - at < 300:
+                log.info("%s: %s kanal %s radar algılandı (%s)", device, iface, channel or "?", detector)
 
     def _ip(self, device, ip, at):
         st = self.ips.setdefault((device, ip), {"bans": 0, "malicious": 0, "protocol": "",
@@ -1643,6 +1681,14 @@ class LogWorker(DeviceWorker):
                     del self.issues[key]
             out = [(key, st["n"], st["last"]) for key, st in self.issues.items()]
             for st in self.issues.values():
+                st["n"], st["pending"] = st["n"] + st["pending"], 0
+            return out
+
+    def radar_snapshot(self):
+        """issue_snapshot ile aynı: yeni seri önce 0 olarak yayımlanır."""
+        with self.lock:
+            out = [(key, st["n"], st["last"]) for key, st in self.radar.items()]
+            for st in self.radar.values():
                 st["n"], st["pending"] = st["n"] + st["pending"], 0
             return out
 
