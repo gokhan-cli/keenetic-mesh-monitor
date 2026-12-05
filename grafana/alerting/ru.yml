@@ -620,14 +620,14 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-traffic-monitor-stalled
-        title: Монитор трафика остановился
+        title: Анализатор трафика приложений остановился
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Монитор трафика остановился"
+          summary: "🟠 Анализатор трафика приложений остановился"
           description: "Интернет-трафик есть, но роутер 30 минут не учитывает трафик ни одного приложения; панели трафика по приложениям остаются пустыми. Счётчик может зависнуть, даже если служба выглядит работающей. Помочь может перезагрузка роутера или выключение и включение приоритизации приложений в IntelliQoS."
         data:
           - refId: A

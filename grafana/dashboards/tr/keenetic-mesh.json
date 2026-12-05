@@ -1697,7 +1697,7 @@
         "w": 10,
         "h": 10
       },
-      "description": "Seçili zaman aralığında uygulama başına indirilen ve yüklenen veri, tüm cihazların toplamı. Kaynak router'ın Trafik İzleme sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
+      "description": "Seçili zaman aralığında uygulama başına indirilen ve yüklenen veri, tüm cihazların toplamı. Kaynak router'ın Uygulama Trafik Analizörü sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
       "targets": [
         {
           "refId": "A",
@@ -1864,7 +1864,7 @@
         "w": 14,
         "h": 10
       },
-      "description": "O anda en çok indirilen 8 uygulamanın hızı, tüm cihazların toplamı. Kaynak router'ın Trafik İzleme sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
+      "description": "O anda en çok indirilen 8 uygulamanın hızı, tüm cihazların toplamı. Kaynak router'ın Uygulama Trafik Analizörü sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
       "targets": [
         {
           "refId": "A",
@@ -1920,7 +1920,7 @@
         "w": 10,
         "h": 9
       },
-      "description": "Seçili aralıkta kategori başına toplam veri (indirme + yükleme). Kaynak router'ın Trafik İzleme sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
+      "description": "Seçili aralıkta kategori başına toplam veri (indirme + yükleme). Kaynak router'ın Uygulama Trafik Analizörü sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
       "targets": [
         {
           "refId": "A",
@@ -1975,7 +1975,7 @@
         "w": 14,
         "h": 9
       },
-      "description": "Kategori (uygulama grubu) başına indirme hızı, tüm cihazların toplamı. Kaynak router'ın Trafik İzleme sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
+      "description": "Kategori (uygulama grubu) başına indirme hızı, tüm cihazların toplamı. Kaynak router'ın Uygulama Trafik Analizörü sayfasıyla aynıdır (3 sn'lik kesin ölçüm, kayıtsız cihazlar dahil); exporter açıldıktan sonrasını sayar. Şifreli trafiğin çoğu sunucu adına göre tanınır; tanınamayanlar Sınıflandırılmamış/SSL görünür.",
       "targets": [
         {
           "refId": "A",

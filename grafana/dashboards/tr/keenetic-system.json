@@ -745,7 +745,7 @@
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Süreç başına bellek (RSS). Sürekli artan bir çizgi bellek sızıntısına işaret eder. Ana router'da en çok bellek kullananlar genelde tailscaled, Trafik İzleme (Ntce::Manager) ve ndm'dir.",
+      "description": "Süreç başına bellek (RSS). Sürekli artan bir çizgi bellek sızıntısına işaret eder. Ana router'da en çok bellek kullananlar genelde tailscaled, Uygulama Trafik Analizörü (Ntce::Manager) ve ndm'dir.",
       "gridPos": {
         "x": 14,
         "y": 32,

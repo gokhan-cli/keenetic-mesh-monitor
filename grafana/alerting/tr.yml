@@ -660,14 +660,14 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-traffic-monitor-stalled
-        title: Trafik İzleme durdu
+        title: Uygulama Trafik Analizörü durdu
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Trafik İzleme durdu"
+          summary: "🟠 Uygulama Trafik Analizörü durdu"
           description: "İnternet trafiği varken router 30 dakikadır hiçbir uygulama trafiği saymıyor; uygulama bazında trafik panelleri boş kalır. Servis çalışıyor görünse de sayaç takılmış olabilir. Router'ı yeniden başlatmak ya da IntelliQoS'ta uygulama önceliklendirmeyi kapatıp açmak çözebilir."
         data:
           - refId: A

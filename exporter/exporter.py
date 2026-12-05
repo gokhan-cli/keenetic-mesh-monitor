@@ -1264,7 +1264,7 @@ class RoamWorker(DeviceWorker):
 
 
 class AppWorker(DeviceWorker):
-    """Uygulama bazında trafik, web arayüzündeki Trafik İzleme ile aynı kaynak
+    """Uygulama bazında trafik, web arayüzündeki Uygulama Trafik Analizörü ile aynı kaynak
     (yalnız controller; mesh üyelerinin trafiği de oradan geçer). show ntce summary
     son 3 dakikada trafiği olan uygulamaları, show ntce chart her biri için 3 sn'lik
     dilimlerde kesin baytı verir; son okumadan bu yana tamamlanan dilimler sayaca
