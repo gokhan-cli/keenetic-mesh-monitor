@@ -80,6 +80,12 @@
                 }
               }
             }
+          ],
+          "links": [
+            {
+              "title": "Sistem ve yazılım panosunu aç",
+              "url": "/d/keenetic-system?${__url_time_range}"
+            }
           ]
         },
         "overrides": []
