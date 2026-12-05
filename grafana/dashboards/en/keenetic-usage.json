@@ -1,0 +1,593 @@
+{
+  "uid": "keenetic-usage",
+  "title": "Keenetic · Usage time",
+  "tags": [
+    "keenetic"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Dashboards",
+      "type": "dashboards",
+      "tags": [
+        "keenetic"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true,
+      "targetBlank": false,
+      "icon": "external link"
+    }
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "bargauge",
+      "title": "Time per device (selected range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Minutes with traffic in the selected categories. A minute counts if there was more than USAGE_MIN_BYTES (default 50 KB) of traffic in that category; small background traffic such as notifications does not count. This is not screen time: video playing in the background counts, and time on mobile data is not visible.",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 10,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0)",
+          "instant": true,
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "min": 0,
+          "displayName": "${__field.labels.name}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 28
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Device and category (selected range, minutes)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Minutes per device in the selected categories.",
+      "gridPos": {
+        "x": 10,
+        "y": 0,
+        "w": 14,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (name, group) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "group",
+            "rowField": "name",
+            "valueField": "Value",
+            "emptyValue": "zero"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "name\\group": "Device"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0,
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Device"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Daily time (per device)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Each bar is one day's total. Days start at midnight UTC, i.e. 03:00 in UTC+3, so usage after local midnight is added to the previous day.",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 16,
+        "h": 9
+      },
+      "interval": "1d",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1d])) / 60",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "barAlignment": -1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "mean",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Hourly time (per device)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Usage minutes per hour (at most 60). To see night-time use.",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 16,
+        "h": 9
+      },
+      "interval": "1h",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) / 60",
+          "legendFormat": "{{name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0,
+          "max": 60,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "barAlignment": -1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Night use (23:00–06:00, selected range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Minutes between 23:00 and 06:00 UTC+3.",
+      "gridPos": {
+        "x": 16,
+        "y": 29,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(sum by (name) (sum_over_time((sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) and on() (hour() >= 21 or hour() <= 3))[$__range:1h])) / 60 > 0)",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "name": "Device",
+              "Value": "Night"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Device"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Applications per device (selected range)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "The applications each device spent the most time on; all categories (the Category selection above does not affect this table, the Device selection does). Infrastructure items such as CDN, encrypted traffic, ads and network management are not shown. Several applications can be used in the same minute, so totals can exceed wall-clock time.",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true,
+          "format": "table",
+          "expr": "sort_desc(sum by (name, app, group) (increase(keenetic_client_app_usage_seconds_total{name=~\"${cihaz:regex}\", group_id!~\"cloud_cdn|encrypted|ads|network_mgmt|unclassified|business|app_stores|tunnel_vpn\"}[$__range])) / 60 > 0)"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "indexByName": {
+              "name": 0,
+              "app": 1,
+              "group": 2,
+              "Value": 3
+            },
+            "renameByName": {
+              "name": "Device",
+              "app": "Application",
+              "group": "Category",
+              "Value": "Duration"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Duration",
+                "desc": true
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Duration"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: dk"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Today (router time)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "description": "Minutes per device in the selected categories since midnight today. The 1-hour Telegram alert uses this counter (Social, Video and streaming, Gaming; each category separately). If the exporter restarts, that day's count starts from zero.",
+      "gridPos": {
+        "x": 16,
+        "y": 20,
+        "w": 8,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "instant": true,
+          "legendFormat": "{{name}}",
+          "expr": "sort_desc(sum by (name) (keenetic_client_usage_today_seconds{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}) / 60 > 0)"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: dk",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "min": 0,
+          "displayName": "${__field.labels.name}"
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "text",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "namePlacement": "left",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 28
+      }
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "kategori",
+        "label": "Category",
+        "type": "custom",
+        "multi": true,
+        "includeAll": false,
+        "query": "Social : social,Video and streaming : streaming,Messaging : messaging,Gaming : gaming,Music and audio : audio,AI : ai,Browsers : browsers,Shopping : shopping",
+        "current": {
+          "text": [
+            "Social"
+          ],
+          "value": [
+            "social"
+          ]
+        },
+        "options": [
+          {
+            "text": "Social",
+            "value": "social",
+            "selected": true
+          },
+          {
+            "text": "Video and streaming",
+            "value": "streaming",
+            "selected": false
+          },
+          {
+            "text": "Messaging",
+            "value": "messaging",
+            "selected": false
+          },
+          {
+            "text": "Gaming",
+            "value": "gaming",
+            "selected": false
+          },
+          {
+            "text": "Music and audio",
+            "value": "audio",
+            "selected": false
+          },
+          {
+            "text": "AI",
+            "value": "ai",
+            "selected": false
+          },
+          {
+            "text": "Browsers",
+            "value": "browsers",
+            "selected": false
+          },
+          {
+            "text": "Shopping",
+            "value": "shopping",
+            "selected": false
+          }
+        ]
+      },
+      {
+        "name": "cihaz",
+        "label": "Device",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "query": {
+          "query": "label_values(keenetic_client_usage_seconds_total, name)",
+          "refId": "cihaz"
+        },
+        "refresh": 2,
+        "sort": 1,
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        }
+      }
+    ]
+  },
+  "description": "Usage time per device and category (social media, video, etc.), from the router's open-connection list."
+}

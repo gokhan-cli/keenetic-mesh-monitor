@@ -1,0 +1,708 @@
+# GENERATED from tr.yml by tools/i18n_build.py (ru); edit tr.yml and rebuild.
+
+apiVersion: 1
+
+
+templates:
+  - orgId: 1
+    name: keenetic-telegram
+    template: |
+      {{ define "keenetic.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}{{ .Annotations.summary }}
+      {{ .Annotations.description }}{{ else }}✅ Решено: {{ .Annotations.summary }}{{ end }}
+      {{ end }}{{ end }}
+
+groups:
+  - orgId: 1
+    name: keenetic
+    folder: Keenetic
+    interval: 1m
+    rules:
+      - uid: keenetic-down
+        title: Роутер недоступен
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 Роутер недоступен"
+          description: "Экспортер 5 минут не получает данных от контроллера (роутер выключен, проблема в сети или ошибка входа). Проверка: docker logs keenetic-exporter"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: '1 - (keenetic_up or up{job="keenetic"} * 0)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-member-lost
+        title: Участник Mesh пропал
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 Участник Mesh пропал: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} ({{ .Labels.mac }}) отсутствует в списке Mesh или не имеет доступа в интернет."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                (count by (mac, name) (max_over_time(keenetic_mesh_member_info[1h]))
+                  unless on(mac) keenetic_mesh_member_info
+                  and on() keenetic_up == 1)
+                or ((1 - keenetic_mesh_member_internet_available) > 0 and on() keenetic_internet_up == 1)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-backhaul-reset
+        title: Mesh-соединение восстановлено
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Mesh-соединение восстановлено: {{ .Labels.name }}"
+          description: "Mesh-соединение {{ .Labels.name }} обрывалось и восстановилось за последние 10 минут."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'resets(keenetic_mesh_backhaul_uptime_seconds[10m])'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-width-degraded
+        title: Ширина канала снизилась
+        condition: B
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Ширина канала снизилась: {{ .Labels.device }} {{ .Labels.band }}"
+          description: "Радиомодуль {{ .Labels.device }} {{ .Labels.band }} 15 минут работает с шириной меньше настроенной (отношение {{ .Values.A }}). На 5 ГГц это обычно бывает после радара (DFS); скорость Mesh-соединения тоже падает."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_radio_channel_width_mhz / keenetic_radio_channel_width_configured_mhz'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: lt, params: [1] }
+
+      - uid: keenetic-dfs-radar
+        title: Обнаружен радар
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "📡 Обнаружен радар: {{ .Labels.device }}{{ if .Labels.channel }} канал {{ .Labels.channel }}{{ end }}"
+          description: "{{ if eq .Labels.detector \"RDD2\" }}Роутер обнаружил радар, прослушивая в фоне {{ if .Labels.channel }}канал {{ .Labels.channel }}{{ else }}канал DFS{{ end }}. Этот канал нельзя использовать 30 минут; рабочий канал не затронут.{{ else }}Радар обнаружен на рабочем канале роутера{{ if .Labels.channel }} ({{ .Labels.channel }}){{ end }}. 5 ГГц переходит на другой канал; соединение может ненадолго прерваться, ширина канала может снизиться.{{ end }} Если это повторяется часто, закрепите 5 ГГц на канале без радаров (таблица «Обнаружения радаров» на панели Wi-Fi)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_radio_dfs_radar_last_seen_seconds > time() - 600'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-internet-down
+        title: Нет подключения к интернету
+        condition: B
+        for: 2m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical, notify: once }
+        annotations:
+          summary: "🔴 Нет подключения к интернету"
+          description: "У роутера 2 минуты нет доступа в интернет. Это сообщение доставляется после восстановления связи; начало перебоя — время события. Длительность перебоя придёт отдельным сообщением после восстановления."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: '1 - keenetic_internet_up'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-internet-restored
+        title: Интернет восстановлен
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info, notify: once }
+        annotations:
+          summary: "🟢 Интернет восстановлен: перебой {{ .Labels.text }}"
+          description: "Перебой длился с {{ .Labels.started }} по {{ .Labels.ended }} (время роутера)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_internet_outage_seconds{ended!="ongoing"} > 120 unless keenetic_internet_outage_seconds offset 10m'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-pingcheck-failing
+        title: Ping Check не проходит, линия активна
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Ping Check не проходит: {{ .Labels.interface }}"
+          description: "{{ .Labels.interface }} подключён и шлюз отвечает, но Ping Check не проходит уже 3 минуты. В таком состоянии роутер отключает и снова включает маршрут IPv4: теряются пакеты, обрываются VPN. Цель проверки может быть недоступна (captive.keenetic.net в автоматическом режиме); в Интернет → настройки подключения → Ping Check укажите в качестве целей адреса вроде 8.8.8.8 и 1.1.1.1."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                (1 - keenetic_pingcheck_pass)
+                * on(interface) group_left() (keenetic_wan_up == 1)
+                and on() (keenetic_internet_check{check="gateway"} == 1)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-wan-reconnect
+        title: Интернет переподключился
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "🟠 Интернет-подключение восстановлено: {{ .Labels.interface }}"
+          description: "Подключение {{ .Labels.interface }} обрывалось и восстановилось за последние 10 минут (PPPoE-сессия обновлена)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'resets(keenetic_wan_uptime_seconds[10m])'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-device-reboot
+        title: Устройство перезагрузилось
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Перезагрузка: {{ .Labels.device }}"
+          description: "{{ .Labels.device }} перезагрузилось за последние 10 минут (отключение питания, обновление или сбой)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'resets(keenetic_system_uptime_seconds[10m])'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-vpn-down
+        title: VPN-подключение потеряно
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 VPN-подключение потеряно: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} ({{ .Labels.interface }}) включён, но не подключён уже 3 минуты."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_vpn_enabled == 1 and keenetic_vpn_up == 0'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-reach-operator-down
+        title: Оператор недоступен
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Сеть {{ .Labels.operator }} недоступна"
+          description: "Интернет работает, другие операторы доступны, но цели в сети {{ .Labels.operator }} не отвечают уже 3 минуты. Скорее всего, проблема в связности между операторами; затронуты VPN-серверы и сайты в этой сети.{{ if .Labels.stop }}\nМесто обрыва: {{ .Labels.stop }}\nМаршрут: {{ .Labels.path }}{{ end }}"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: |
+                (
+                  ((keenetic_reach_operator_up == 0) + 1 and on() (count(keenetic_reach_operator_up == 1) > 0))
+                  * on(operator) group_left(stop, path) (keenetic_reach_outage_seconds{ended="ongoing"} * 0 + 1)
+                )
+                or on(operator)
+                ((keenetic_reach_operator_up == 0) + 1 and on() (count(keenetic_reach_operator_up == 1) > 0))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-radio-hot
+        title: Высокая температура радиомодуля
+        condition: B
+        for: 15m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Радиомодуль перегревается: {{ .Labels.device }} {{ .Labels.band }}"
+          description: "Радиомодуль {{ .Labels.device }} {{ .Labels.band }} 15 минут горячее 80 °C ({{ .Values.A }} °C). Обычно 50–65 °C; проверьте вентиляцию устройства и что его ничего не накрывает."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'max by (device, band) (keenetic_radio_temperature_celsius)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [80] }
+
+      - uid: keenetic-firmware-update
+        title: Доступно обновление прошивки
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info }
+        annotations:
+          summary: "🔵 Доступно обновление прошивки: {{ .Labels.device }}"
+          description: "Для {{ .Labels.device }} на канале {{ .Labels.channel }} вышла версия {{ .Labels.available }}. Экспортер не устанавливает обновления; установка выполняется в веб-интерфейсе роутера."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_firmware_update_available'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-login-blocked
+        title: Попытка входа заблокирована
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 IP заблокирован после неудачных входов: {{ .Labels.device }} {{ .Labels.protocol }}"
+          description: "{{ .Labels.device }} заблокировал {{ .Values.A }} IP для {{ .Labels.protocol }} (неверный пароль несколько раз подряд). IP-адрес виден на роутере в Диагностика → Системный журнал в строке \"ban remote host\"; если экспортер может читать журнал роутера, вместо этого придёт уведомление «IP заблокирован» с адресом. Если менялся пароль экспортера, причина может быть в этом."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_lockout_current_blocked unless on(device) (keenetic_security_ban_until_seconds - time() > -300)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-ip-banned
+        title: IP заблокирован
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 IP заблокирован: {{ .Labels.ip }} → {{ .Labels.device }} {{ .Labels.protocol }}"
+          description: "{{ .Labels.device }} заблокировал {{ .Labels.ip }} для {{ .Labels.protocol }} (неудачные входы подряд или вредоносные запросы).{{ if .Labels.paths }} Последние запросы: {{ .Labels.paths }}{{ end }} Об IP: https://www.abuseipdb.com/check/{{ .Labels.ip }}"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                (keenetic_security_ban_until_seconds - time() > 0)
+                * on(device, ip) group_left(paths) keenetic_security_ip_info
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-dos-active
+        title: Защита от DoS включена
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 Защита от DoS включена: {{ .Labels.device }}"
+          description: "{{ .Labels.device }} включил защиту от переполнения соединений, потому что соединения из интернета превысили порог."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_conntrack_lockout_active'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-client-arrived
+        title: Устройство вернулось домой
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info, notify: once }
+        annotations:
+          summary: "🏠 Дома: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} не появлялось в Wi-Fi не меньше 4 часов и сейчас подключилось к сети."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 15000, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group by (mac, name) (max_over_time(keenetic_wifi_client_rssi_dbm[5m]))
+                unless on(mac) group by (mac) (max_over_time(keenetic_wifi_client_rssi_dbm[4h] offset 5m))
+                and on() (count_over_time(keenetic_up[4h] offset 5m) > 400)
+                and on() (avg_over_time(keenetic_up[4h] offset 5m) > 0.9)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-admin-login
+        title: Вход администратора
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "{{ if eq .Labels.scope \"internet\" }}🔴 Вход администратора из интернета{{ else }}🟠 Вход администратора (локальная сеть){{ end }}: {{ .Labels.user }} → {{ .Labels.device }}"
+          description: "Пользователь {{ .Labels.user }} вошёл с адреса {{ .Labels.ip }}{{ if .Labels.interface }} ({{ .Labels.interface }}){{ end }} через {{ .Labels.client }}. Если это были не вы, смените пароль администратора.{{ if eq .Labels.scope \"internet\" }} Об IP: https://www.abuseipdb.com/check/{{ .Labels.ip }}{{ end }}"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: 'keenetic_admin_login_seconds{scope!="cloud"} > time() - 300'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+
+      - uid: keenetic-service-stopped
+        title: Служба остановилась
+        condition: B
+        for: 3m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: critical }
+        annotations:
+          summary: "🔴 Служба остановилась: {{ .Labels.service }} → {{ .Labels.device }}"
+          description: "{{ if eq .Labels.kind \"process\" }}Процесс{{ else }}Служба{{ end }} {{ .Labels.service }} на {{ .Labels.device }} работал(а) в последний час, но уже 3 минуты не работает."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 3600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group by (device, service, kind) (
+                  (keenetic_service_up{service!~"IPERF3|Reboot helper|ARP ping check|LLDP agent on .*|OpenVPN.*|Wireguard.*|PPPoE.*|.*-PPPoE.*"} == 0)
+                    and on(device, service) (keenetic_service_enabled == 1)
+                    and on(device, service) (max_over_time(keenetic_service_up[1h]) == 1)
+                )
+                or
+                group by (device, service, kind) (
+                  max_over_time(keenetic_service_up{kind="process"}[1h]) == 1
+                    unless on(device, service) keenetic_service_up
+                    and on(device) group by (device) (keenetic_service_up)
+                )
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-service-restarted
+        title: Служба перезапустилась
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "🟠 Служба перезапустилась: {{ .Labels.service }} → {{ .Labels.device }}"
+          description: "{{ .Labels.service }} на {{ .Labels.device }} перезапустилась за последние 10 минут (сменился номер процесса). Один раз — обычно безвредно; если повторяется часто, служба может падать."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                changes(keenetic_service_pid{service!~"IPERF3|Reboot helper|ARP ping check|LLDP agent on .*|Link-layer discovery observer|OpenVPN.*|Wireguard.*|PPPoE.*|.*-PPPoE.*"}[10m]) > 0
+                and on() (min(keenetic_system_uptime_seconds) > 900)
+                unless on() (sum(resets(keenetic_wan_uptime_seconds[15m])) > 0)
+                unless on() (min_over_time(keenetic_internet_up[15m]) < 1)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-traffic-monitor-stalled
+        title: Монитор трафика остановился
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning }
+        annotations:
+          summary: "🟠 Монитор трафика остановился"
+          description: "Интернет-трафик есть, но роутер 30 минут не учитывает трафик ни одного приложения; панели трафика по приложениям остаются пустыми. Счётчик может зависнуть, даже если служба выглядит работающей. Помочь может перезагрузка роутера или выключение и включение приоритизации приложений в IntelliQoS."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 1800, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group(max_over_time(keenetic_application_active[30m]) == 0)
+                and on() (sum(rate(keenetic_wan_receive_bytes_total[30m])) * 8 > 100000)
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-usage-limit
+        title: Использование за день больше 1 часа
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info, notify: once }
+        annotations:
+          summary: "⏱️ {{ .Labels.name }}: сегодня больше 1 часа — {{ .Labels.group }}"
+          description: "{{ .Labels.name }} сегодня превысило 1 час в категории {{ .Labels.group }}. Какие это приложения — на панели «Время использования» (Приложения по устройствам)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                keenetic_client_usage_today_seconds{group_id=~"social|streaming|gaming", name!~"([0-9a-f]{2}:){5}[0-9a-f]{2}"} > 3600
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-log-new-signature
+        title: Новая подпись ошибки в журнале
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info, notify: once }
+        annotations:
+          summary: "🔎 Новая подпись ошибки: {{ .Labels.device }} ({{ if eq .Labels.level \"error\" }}ошибка{{ else }}предупреждение{{ end }})"
+          description: "{{ .Labels.signature }}"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group by (device, level, signature) (keenetic_log_issue_lines_total{origin="system"})
+                unless on(device, level, signature)
+                group by (device, level, signature) (last_over_time(keenetic_log_issue_lines_total{origin="system"}[30d] offset 10m))
+                and on(device) group by (device) (last_over_time(keenetic_log_issue_lines_total{origin="system"}[1h] offset 1d))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

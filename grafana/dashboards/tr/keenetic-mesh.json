@@ -655,7 +655,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "count(max by (device, user, ip, client) (max_over_time(keenetic_admin_login_seconds{scope!=\"bulut\"}[$__range]) > time() - $__range_s)) or vector(0)",
+          "expr": "count(max by (device, user, ip, client) (max_over_time(keenetic_admin_login_seconds{scope!=\"cloud\"}[$__range]) > time() - $__range_s)) or vector(0)",
           "instant": true
         }
       ],
@@ -2041,7 +2041,7 @@
           },
           "instant": true,
           "format": "table",
-          "expr": "max by (started, ended, text) (max_over_time(keenetic_internet_outage_seconds{ended!=\"sürüyor\"}[$__range])) or max by (started, ended, text) (keenetic_internet_outage_seconds{ended=\"sürüyor\"})"
+          "expr": "max by (started, ended, text) (max_over_time(keenetic_internet_outage_seconds{ended!=\"ongoing\"}[$__range])) or max by (started, ended, text) (keenetic_internet_outage_seconds{ended=\"ongoing\"})"
         }
       ],
       "transformations": [
@@ -2095,7 +2095,7 @@
                   {
                     "type": "value",
                     "options": {
-                      "sürüyor": {
+                      "ongoing": {
                         "text": "Sürüyor",
                         "color": "red"
                       }
@@ -2298,7 +2298,7 @@
           },
           "instant": true,
           "format": "table",
-          "expr": "max by (operator, started, ended, text, stop, path) (max_over_time(keenetic_reach_outage_seconds{ended!=\"sürüyor\"}[$__range])) or max by (operator, started, ended, text, stop, path) (keenetic_reach_outage_seconds{ended=\"sürüyor\"})"
+          "expr": "max by (operator, started, ended, text, stop, path) (max_over_time(keenetic_reach_outage_seconds{ended!=\"ongoing\"}[$__range])) or max by (operator, started, ended, text, stop, path) (keenetic_reach_outage_seconds{ended=\"ongoing\"})"
         }
       ],
       "transformations": [
@@ -2359,7 +2359,7 @@
                   {
                     "type": "value",
                     "options": {
-                      "sürüyor": {
+                      "ongoing": {
                         "text": "Sürüyor",
                         "color": "red"
                       }

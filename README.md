@@ -1,5 +1,7 @@
 # Keenetic Mesh Monitor
 
+[English](README.en.md) · [Русский](README.ru.md) · **Türkçe**
+
 Keenetic controller'ın RCI API'sinden mesh bağlantısı (backhaul: hız, sinyal, MCS, kanal genişliği, akış), node sistem durumu ve Wi-Fi istemcilerini toplayıp Grafana'da gösterir.
 
 ```
@@ -33,7 +35,7 @@ apt update && apt install -y docker-ce docker-ce-cli containerd.io docker-buildx
 cd keenetic-mesh-monitor
 cp .env.example .env && nano .env      # şifreleri girin
 docker compose up -d --build
-docker logs keenetic-exporter          # "RCI oturumu açıldı" görülmeli
+docker logs keenetic-exporter          # "RCI session opened" görülmeli
 ```
 
 `.env` değiştiğinde `restart` yetmez (env dosyası yeniden okunmaz), container'ı yeniden oluşturun:
@@ -41,6 +43,22 @@ docker logs keenetic-exporter          # "RCI oturumu açıldı" görülmeli
 ```bash
 docker compose up -d --force-recreate keenetic-exporter
 ```
+
+### Dil
+
+Panolar, Telegram uyarıları ve exporter'ın ürettiği metinler (süreler, uygulama kategorileri, traceroute özetleri) üç dilde
+gelir: `.env` içinde `KEENETIC_LANG=tr` (ya da `en`, `ru`). Grafana'nın kendi arayüzü de tercihi olmayan kullanıcılar için
+aynı dile ayarlanır. Değiştirdikten sonra `docker compose up -d --build --force-recreate`.
+
+Sorgularda kullanılan etiket değerleri dilden bağımsız kodlardır (`scope="cloud"`, `ended="ongoing"`, `group_id="social"`);
+yalnız görüntülenen etiketler (`text`, `group`, `stop`, `client`) seçili dildedir. Dil değişince bunlar yeni seri olarak başlar.
+Exporter'ın günlüğü ve metrik açıklamaları İngilizcedir.
+
+Türkçe dosyalar kaynaktır (`grafana/dashboards/tr/`, `grafana/alerting/tr.yml`); İngilizce ve Rusça sürümler bunlardan
+`python3 tools/i18n_build.py` ile üretilir, çeviriler `grafana/i18n/en.json` ve `ru.json` içindedir. Kaynakta bir metni
+değiştirince ya da yeni metin ekleyince çevirisini de bu dosyalara ekleyin; `python3 tools/i18n_build.py --check`
+çevrilmemiş metinleri listeler. Yeni dil: `grafana/i18n/<dil>.json`, `tools/i18n_build.py` içindeki `LANGS`,
+`exporter/i18n.py` ve `docker-compose.yml`'deki Grafana dil eşlemesi.
 
 Grafana: `http://<lxc-ip>:3000` → kullanıcı `admin`, şifre `.env` içindeki `GF_ADMIN_PASSWORD`.
 Dashboard'lar **Keenetic** klasöründe otomatik gelir; üstteki düğmelerle seçili zaman aralığı korunarak geçilir:
@@ -72,8 +90,8 @@ scrape_configs:
       - targets: ["<exporter-ip>:9877"]
 ```
 
-- **Dashboard'lar:** Grafana → Dashboards → New → Import ile `grafana/dashboards/` altındaki 5 JSON dosyasını (`keenetic-mesh`, `-wifi`, `-security`, `-system`, `-usage`) tek tek içe aktarın; aralarındaki düğmeler `keenetic` etiketiyle bulunur. Paneller Prometheus veri kaynağını `uid: prometheus` ile arar; sizinkinin uid'i farklıysa ya veri kaynağını bu uid ile oluşturun ya da dosyalarda `"uid": "prometheus"` geçen yerleri kendi uid'inizle değiştirin.
-- **Uyarılar (isteğe bağlı):** `grafana/provisioning/alerting/rules.yml` Grafana provisioning dosyasıdır; kendi Grafana'nızın `provisioning/alerting/` klasörüne kopyalayın (aynı `uid: prometheus` koşulu geçerli). Telegram için `telegram.yml.example`'ı da ekleyin (bkz. "Telegram uyarıları").
+- **Dashboard'lar:** Grafana → Dashboards → New → Import ile `grafana/dashboards/<dil>/` altındaki 5 JSON dosyasını (`tr`, `en`, `ru`) (`keenetic-mesh`, `-wifi`, `-security`, `-system`, `-usage`) tek tek içe aktarın; aralarındaki düğmeler `keenetic` etiketiyle bulunur. Paneller Prometheus veri kaynağını `uid: prometheus` ile arar; sizinkinin uid'i farklıysa ya veri kaynağını bu uid ile oluşturun ya da dosyalarda `"uid": "prometheus"` geçen yerleri kendi uid'inizle değiştirin.
+- **Uyarılar (isteğe bağlı):** `grafana/alerting/<dil>.yml` Grafana provisioning dosyasıdır (Telegram mesaj şablonu da içindedir); kendi Grafana'nızın `provisioning/alerting/` klasörüne kopyalayın (aynı `uid: prometheus` koşulu geçerli). Telegram için `telegram.yml.example`'ı da ekleyin (bkz. "Telegram uyarıları").
 
 ## Metrikler
 
@@ -90,31 +108,32 @@ scrape_configs:
 | `keenetic_wifi_neighbor_rssi_dbm` / `_quality` | Çevredeki Wi-Fi ağları (site survey; `scanner` = tarayan cihaz, SSID, BSSID, kanal, genişlik, şifreleme) |
 | `keenetic_wifi_neighbor_channel` | Çevredeki ağın kanalı (değer olarak); komşuların kanal değiştirmesi grafikte izlenir |
 | `keenetic_radio_channel` / `_channel_width_mhz` / `_channel_width_configured_mhz` | Cihaz başına radyo durumu; gerçek genişlik ayarlanandan düşükse (ör. DFS/radar sonrası 160→80) dashboard'da "Düşük" görünür. `keenetic_radio_temperature_celsius`: radyo sıcaklığı |
+| `keenetic_radio_dfs_radar_detections_total` / `_last_seen_seconds` | Router günlüğündeki DFS radar algılamaları (`channel`, `detector`: RDD2 = arka plan dedektörü) |
 | `keenetic_firmware_info` / `_update_available` / `_channel_newer` | Kurulu yazılım, takip edilen kanal (LTS/Kararlı/Önizleme/Geliştirici) ve kanallardaki son sürümler |
 | `keenetic_lockout_*` | Giriş koruması (Sistem Güvenliği → Kimlik Doğrulama Güvenliği), cihaz ve protokol (http/telnet/ssh) başına: açık mı, şu an engellenen / takip edilen / son 1 saatte / toplam engellenen IP sayısı, eşik ve süreler |
 | `keenetic_conntrack_*` | Bağlantı taşması (DoS) koruması: açık mı, devrede mi, eşik (%), bağlantı sayıları (`scope` = public/private) ve tablo kapasitesi |
 | `keenetic_internet_up` / `keenetic_internet_check` | Router'ın internet kontrolü (ağ geçidi, DNS, captive) |
-| `keenetic_internet_outage_seconds` | İnternet kesintileri (son 50): `started` / `ended` router saatiyle, `text` Türkçe süre; değer = süre (sn). Devam eden kesintide `ended="sürüyor"`. Exporter'da tutulur, yeniden başlayınca liste boşalır (Prometheus geçmişi kalır) |
+| `keenetic_internet_outage_seconds` | İnternet kesintileri (son 50): `started` / `ended` router saatiyle, `text` seçili dilde süre; değer = süre (sn). Devam eden kesintide `ended="ongoing"`. Exporter'da tutulur, yeniden başlayınca liste boşalır (Prometheus geçmişi kalır) |
 | `keenetic_wan_*` | İnternete çıkan arayüz (PPPoE vb.): bağlı mı, oturum süresi, alınan/gönderilen bayt, hata ve düşen paket sayaçları. `interface` etiketi router'daki görünen addır (`interface PPPoE1 rename PPPoE0` ile değiştirildiyse PPPoE0); VPN ve ping kontrolünde de aynı |
 | `keenetic_pingcheck_pass` / `_failures` | Router'ın ping kontrolü profilleri |
 | `keenetic_vpn_enabled` / `_up` / `_uptime_seconds` | VPN tünelleri (OpenVPN, WireGuard, IPsec, L2TP, PPTP, SSTP…): ayarda açık mı, bağlı mı, bağlı kalma süresi |
 | `keenetic_reach_up` / `_rtt_seconds` / `_operator_up` | Farklı operatörlerdeki hedeflere erişim ve yanıt süresi (`operator`, `target`); operatörün hedeflerinden biri yanıt veriyorsa `_operator_up` = 1. Bkz. [Operatör erişimi](#operatör-erişimi) |
-| `keenetic_reach_outage_seconds` | Operatöre erişim kesintileri (son 30): `started` / `ended` router saatiyle, `stop` = traceroute'ta yanıt veren son durak ve sahibi (AS), `path` = yol. Devam edende `ended="sürüyor"`; exporter yeniden başlayınca liste boşalır |
+| `keenetic_reach_outage_seconds` | Operatöre erişim kesintileri (son 30): `started` / `ended` router saatiyle, `stop` = traceroute'ta yanıt veren son durak ve sahibi (AS), `path` = yol. Devam edende `ended="ongoing"`; exporter yeniden başlayınca liste boşalır |
 | `keenetic_system_*` | Cihaz başına (controller ve node'lar) CPU yükü, bellek ve açık kalma süresi |
 | `keenetic_client_receive_bytes_total` / `_transmit_bytes_total` | Cihaz başına router üzerinden indirilen / yüklenen bayt (internet ve VPN; yerel ağ içi trafik dahil değil). Router açıldığından beri birikir; yalnız router'da kayıtlı cihazlar için tutulur |
 | `keenetic_application_receive_bytes_total` / `_transmit_bytes_total` | Uygulama başına indirilen / yüklenen bayt, tüm cihazlar (`app`, `group` etiketleri; kayıtsız cihazlar dahil). Exporter açıldıktan sonrası |
 | `keenetic_mesh_roam_events_total` | Mesh dolaşım günlüğünden istemci başına olaylar (`event`: roam = erişim noktası/bant değiştirdi, join = bağlandı, leave = ayrıldı), nereden/nereye (cihaz ve bant) ve yöntem (`ft` = 802.11r, `pmk`). Exporter açıldıktan sonraki olaylar sayılır |
 | `keenetic_mesh_roam_event` | Son 100 olay (değer = olay zamanı); dashboard'daki "Son olaylar" tablosu |
-| `keenetic_*_uptime_text` | Süreler Türkçe metin olarak (`text` etiketi: "1 gün 17 saat", "14 saat 25 dk"); Grafana'nın süre birimleri yalnız İngilizce olduğu için dashboard bunları gösterir. Değer her zaman 1; hesap için `_uptime_seconds` kullanın |
+| `keenetic_*_uptime_text` | Süreler seçili dilde metin olarak (`text` etiketi: "1 gün 17 saat", "14 saat 25 dk"); Grafana'nın süre birimleri yalnız İngilizce olduğu için dashboard bunları gösterir. Değer her zaman 1; hesap için `_uptime_seconds` kullanın |
 | `keenetic_security_ip_*` / `keenetic_security_ban_until_seconds` | Router günlüğünden saldıran IP'ler (cihaz ve IP başına): son görülme, engellenme ve kötü niyetli istek sayısı, son istenen yollar, engelin bitiş zamanı. Son 24 saat (`LOG_RETENTION`) |
-| `keenetic_service_up` / `_enabled` / `_pid` / `_memory_bytes` | Cihaz başına KeeneticOS servisleri (`kind=servis`) ve servis olmayan arka plan süreçleri (`kind=süreç`, ör. Entware'den tailscaled): çalışıyor mu, ayarlarda açık mı, süreç numarası, bellek |
+| `keenetic_service_up` / `_enabled` / `_pid` / `_memory_bytes` | Cihaz başına KeeneticOS servisleri (`kind=service`) ve servis olmayan arka plan süreçleri (`kind=process`, ör. Entware'den tailscaled): çalışıyor mu, ayarlarda açık mı, süreç numarası, bellek |
 | `keenetic_application_active` | Router'ın son 3 dakikada trafik saydığı uygulama sayısı; trafik varken 0 kalıyorsa Trafik İzleme sayacı durmuştur |
-| `keenetic_client_usage_seconds_total` / `_bytes_total` | Cihaz (`mac`, `name`) ve kategori (`group`) başına kullanım süresi ve trafik. Router'ın açık bağlantı listesinden (`show ntce hosts`) dakikada bir: o dakika kategoride `USAGE_MIN_BYTES` (50 KB) üstü trafik aktıysa süreye eklenir. Arka planda oynayan video da sayılır, mobil veride geçen süre görünmez |
+| `keenetic_client_usage_seconds_total` / `_bytes_total` | Cihaz (`mac`, `name`) ve kategori (`group` = seçili dilde ad, `group_id` = dilden bağımsız kod) başına kullanım süresi ve trafik. Router'ın açık bağlantı listesinden (`show ntce hosts`) dakikada bir: o dakika kategoride `USAGE_MIN_BYTES` (50 KB) üstü trafik aktıysa süreye eklenir. Arka planda oynayan video da sayılır, mobil veride geçen süre görünmez |
 | `keenetic_client_app_usage_seconds_total` | Aynı ölçüm uygulama başına (`app`: YouTube, WhatsApp, Instagram…; `group` kategorisiyle). Yalnız trafiği görülen uygulamalar için seri açılır |
 | `keenetic_client_usage_today_seconds` | Kategori başına bugünkü kullanım (sn); router saatiyle gece yarısı sıfırlanır. Exporter'da tutulur, yeniden başlayınca o günün sayımı sıfırdan başlar |
-| `keenetic_admin_login_seconds` | Router günlüğünden yönetici girişleri (zaman; kullanıcı, IP, arayüz, tarayıcı, `scope` = internet / yerel / bulut). Exporter'ın kendi kullanıcısı ve router'ın iç oturumları hariç; exporter'da 1 saat tutulur |
+| `keenetic_admin_login_seconds` | Router günlüğünden yönetici girişleri (zaman; kullanıcı, IP, arayüz, tarayıcı, `scope` = internet / local / cloud). Exporter'ın kendi kullanıcısı ve router'ın iç oturumları hariç; exporter'da 1 saat tutulur |
 | `keenetic_log_lines_total` / `keenetic_log_read_seconds` | Cihaz başına router günlüğünden okunan satır ve son okuma zamanı |
-| `keenetic_log_issue_lines_total` / `keenetic_log_issue_last_seen_seconds` | Günlükteki hata/uyarı satırları: IP, MAC ve sayılar maskelenmiş imza başına, yazılım sürümüyle (`version`, `level`, `origin` = sistem / açılış / eklenti) |
+| `keenetic_log_issue_lines_total` / `keenetic_log_issue_last_seen_seconds` | Günlükteki hata/uyarı satırları: IP, MAC ve sayılar maskelenmiş imza başına, yazılım sürümüyle (`version`, `level`, `level` = error / warning, `origin` = system / boot / addon) |
 
 ## Router günlüğü
 
@@ -124,10 +143,11 @@ router'da syslog ya da başka bir ayar gerekmez. Yalnız yeni satırlar işlenir
 - `Netfilter::Lockout::Manager: "Http": ban remote host <IP> for 15 minutes.` → engellenen IP
 - `Core::Scgi::Handler::GetIndex: malicious request: /wp-login.php [<IP>]` → kötü niyetli istek ve istenen yol
 - `Core::Security::Authority: started a user session [...]` → yönetici girişi
+- `DFS radar detected on RDD2` ve önceki CAC / kanal değişimi satırları → radar algılaması ve kanalı
 
 **Güvenlik** dashboard'undaki **Saldıran IP'ler** ve **Yönetici girişleri** tabloları, Telegram'da IP'li "IP engellendi" ve "Yönetici girişi" uyarıları bunlardan gelir.
 Router son yaklaşık 4000 satırı (bir gün kadar) tutar; exporter açılırken bunları da okuduğu için yeniden başlayınca liste kaybolmaz.
-Ayrıca hata (`E`, `C`) ve uyarı (`W`) düzeyindeki satırlar yazılım hatası adayı olarak imzaya indirilip sürüm başına sayılır. Saldırı istekleri, backtrace kareleri ve exporter'ın kendi denemeleri sayılmaz. Sayaç yalnız exporter çalışırken gelen satırları kapsar; exporter başlarken okunan geçmiş sayılmaz. Karşılaştırma **Sistem ve yazılım → Yazılım hata adayları** bölümündedir; son 30 günde görülmemiş sistem kaynaklı bir imza çıkınca Telegram uyarısı gelir (ilk gün sessizdir). Cihaz açıldıktan sonraki ilk 5 dakikanın satırları `açılış` kaynağıyla sayılır ve uyarı üretmez. İmzalar kişisel veri içerebilir, başkasıyla paylaşmadan önce kontrol edin.
+Ayrıca hata (`E`, `C`) ve uyarı (`W`) düzeyindeki satırlar yazılım hatası adayı olarak imzaya indirilip sürüm başına sayılır. Saldırı istekleri, backtrace kareleri ve exporter'ın kendi denemeleri sayılmaz. Sayaç yalnız exporter çalışırken gelen satırları kapsar; exporter başlarken okunan geçmiş sayılmaz. Karşılaştırma **Sistem ve yazılım → Yazılım hata adayları** bölümündedir; son 30 günde görülmemiş sistem kaynaklı bir imza çıkınca Telegram uyarısı gelir (ilk gün sessizdir). Cihaz açıldıktan sonraki ilk 5 dakikanın satırları `boot` kaynağıyla sayılır ve uyarı üretmez. İmzalar kişisel veri içerebilir, başkasıyla paylaşmadan önce kontrol edin.
 
 Kapatmak için `LOG_INTERVAL=0`. Önceki sürümlerde kullanılan uzak syslog ayarı artık gerekmez, router'dan kaldırılabilir.
 
@@ -135,8 +155,8 @@ Kapatmak için `LOG_INTERVAL=0`. Önceki sürümlerde kullanılan uzak syslog ay
 
 İnternet açıkken yalnız bir operatörün ağına (ör. Superonline ya da Türk Telekom) ulaşılamaması, sağlayıcılar arasındaki
 bağlantı arızasıdır: o ağdaki VPN sunucuları ve siteler çalışmaz, diğerleri çalışır. Exporter bunu yakalamak için 30 sn'de bir
-her operatörden iki siteye TCP bağlantısı açar (Türk Telekom, Superonline, Vodafone, Türksat ve yurt dışı için 1.1.1.1,
-8.8.8.8, 9.9.9.9). Bir operatörün tüm hedefleri iki tur yanıt vermezse, internet açıksa o operatörün ilk hedefine traceroute
+her operatörden iki siteye TCP bağlantısı açar (`KEENETIC_LANG=tr` iken varsayılan: Türk Telekom, Superonline, Vodafone,
+Türksat ve yurt dışı için 1.1.1.1, 8.8.8.8, 9.9.9.9; diğer dillerde yalnız yurt dışı). Bir operatörün tüm hedefleri iki tur yanıt vermezse, internet açıksa o operatörün ilk hedefine traceroute
 yapar ve yanıt veren son durağı ağ sahibiyle (AS, Team Cymru whois) kaydeder. Son durak kendi sağlayıcınızdaysa sorun
 sağlayıcınızın o operatöre bağlantısındadır, karşı operatörün ağındaysa onun tarafındadır.
 
@@ -147,8 +167,9 @@ VPN'in kendisi denetlenir. Kapatmak için `REACH_INTERVAL=0`.
 
 ## Telegram uyarıları
 
-Uyarılar Grafana'nın kendi uyarı sistemiyle gönderilir ve dosyalardan kurulur (`grafana/provisioning/alerting/`):
-`telegram.yml` bağlantıyı ve mesaj biçimini, `rules.yml` kuralları tanımlar.
+Uyarılar Grafana'nın kendi uyarı sistemiyle gönderilir ve dosyalardan kurulur:
+`grafana/provisioning/alerting/telegram.yml` bağlantıyı, `grafana/alerting/<dil>.yml` kuralları ve mesaj şablonunu tanımlar
+(Grafana açılırken yalnız `KEENETIC_LANG` dilindeki dosyayı yükler).
 
 1. Telegram'da @BotFather → `/newbot` ile bot oluşturun ve verdiği token'ı `.env` içine `TELEGRAM_BOT_TOKEN=...` olarak yazın.
 2. Bota herhangi bir mesaj gönderin (bot, kendisine yazmamış birine mesaj atamaz).
@@ -168,13 +189,14 @@ Token boşsa ya da ayarlar hatalıysa Grafana açılmaz (`docker logs grafana` i
 | 🔴 Mesh üyesi kayboldu | Son 1 saatte görülen bir üye listeden çıkarsa ya da controller'ın interneti varken üye internete erişemezse (3 dk). Üyeler internet durumunu controller'dan alır; controller'ın interneti yokken yalnız "İnternet bağlantısı yok" gelir |
 | 🟠 Mesh bağlantısı yeniden kuruldu | `keenetic_mesh_backhaul_uptime_seconds` son 10 dk'da sıfırlandıysa |
 | 🟠 Kanal genişliği düştü | Bir radyo 15 dk boyunca ayarlanandan dar çalışırsa. Süre, yeniden başlatma sonrası ~10 dk'lık DFS dinlemesi uyarı üretmesin diye 15 dk seçildi |
+| 📡 Radar algılandı | Router günlüğünde DFS radar algılaması görülünce; kanal başına tek mesaj (10 dk içindeki tekrarlar yeniden gönderilmez) |
 | 🔴 / 🟠 Yönetici girişi | Router günlüğünde "started a user session" satırı gelince, tek mesaj: internetten giriş 🔴, ev ağından ya da VPN'den giriş 🟠. Mobil uygulama ve Keenetic bulutu oturumları (gerçek IP görünmez, çok sık) uyarı üretmez |
 | 🔴 IP engellendi | Router günlüğünde "ban remote host" satırı gelince: cihaz, IP, protokol, son istenen yollar ve AbuseIPDB bağlantısı. Engel bitince "Düzeldi" gelir |
 | 🔴 Giriş denemesi engellendi | Router bir IP'yi engellediğinde ama günlükten IP bilgisi okunamadıysa (yedek; IP içermez) |
 | 🔴 DoS koruması devrede | Bağlantı taşması koruması devreye girdiğinde |
 | 🔴 İnternet bağlantısı yok | Router 2 dk boyunca internete erişemezse, tek mesaj. Kesinti sırasında gönderilemez, bağlantı gelince iletilir |
 | 🟢 İnternet geri geldi | 2 dk'dan uzun kesinti bitince, tek mesaj: kesinti süresi ve başlangıç–bitiş saati |
-| ⏱️ Günlük kullanım 1 saati aştı | Bir cihaz bugün Sosyal, Video ve yayın ya da Oyun kategorisinde 1 saati geçince, cihaz ve kategori başına günde bir mesaj (router'da adı olmayan cihazlar hariç). Kategoriler ve süre `rules.yml`'deki `keenetic-usage-limit` kuralında |
+| ⏱️ Günlük kullanım 1 saati aştı | Bir cihaz bugün Sosyal, Video ve yayın ya da Oyun kategorisinde 1 saati geçince, cihaz ve kategori başına günde bir mesaj (router'da adı olmayan cihazlar hariç). Kategoriler (`group_id`) ve süre `grafana/alerting/tr.yml`'deki `keenetic-usage-limit` kuralında |
 | 🟠 Ping kontrolü başarısız, hat açık | PPPoE bağlı ve ağ geçidi yanıt verirken ping kontrolü 3 dk başarısızsa. Router bu durumda IPv4 rotasını kapatıp açar (paket kaybı, VPN kopmaları); genelde kontrol hedefi erişilemiyordur (Otomatik modda captive.keenetic.net) |
 | 🟠 İnternet bağlantısı yeniden kuruldu | WAN (PPPoE) oturum süresi son 10 dk'da sıfırlandıysa |
 | 🟠 Yeniden başladı | Bir cihazın açık kalma süresi son 10 dk'da sıfırlandıysa |
@@ -187,18 +209,18 @@ Token boşsa ya da ayarlar hatalıysa Grafana açılmaz (`docker logs grafana` i
 | 🟠 Trafik İzleme durdu | İnternetten ortalama 100 kb/s üzeri indirilirken router 30 dk boyunca hiçbir uygulama trafiği saymazsa (servis çalışıyor görünse de sayaç takılmış olabilir) |
 | 🔵 Yazılım güncellemesi var | Takip edilen kanalda yeni sürüm çıkarsa (haftada bir hatırlatılır) |
 
-Sorun düzelince "✅ Düzeldi" mesajı gelir (`notify: once` etiketli olay uyarıları hariç; bunlar `telegram.yml`'deki "Telegram (tek sefer)" yoluyla tek mesaj olarak gider. Eski bir `telegram.yml` kullanıyorsanız bu bölümü örnek dosyadan ekleyin). Bir uyarı en fazla günde bir kez tekrarlanır. Kurallar Grafana'da **Alerting → Alert rules** altında görünür; provisioning ile geldikleri için arayüzden değiştirilemez, değişiklik `rules.yml` üzerinden yapılır.
+Sorun düzelince "✅ Düzeldi" mesajı gelir (`notify: once` etiketli olay uyarıları hariç; bunlar `telegram.yml`'deki `notify=once` yoluyla tek mesaj olarak gider. Eski bir `telegram.yml` kullanıyorsanız mesaj satırlarını `{{ template "keenetic.telegram" . }}` olarak değiştirin ve eski `templates:` bölümünü silin). Bir uyarı en fazla günde bir kez tekrarlanır. Kurallar Grafana'da **Alerting → Alert rules** altında görünür; provisioning ile geldikleri için arayüzden değiştirilemez, değişiklik `grafana/alerting/tr.yml` üzerinden yapılır (ardından `python3 tools/i18n_build.py`).
 
 ## Giriş yöntemi (ndw4 / ndw2)
 
-KeeneticOS 5.x `x-ndw4-interactive` giriş yöntemini kullanır (Argon2id + HMAC-SHA3-512, 3 aşamalı). Bu firmware'de oluşturulan kullanıcılar eski `x-ndw2` (MD5/SHA256) yöntemiyle **giremez**; şifre doğru olsa da 401 alınır. Exporter router ndw4 sunuyorsa onu kullanır, sunmuyorsa ya da ndw4 başarısız olursa ndw2'ye düşer. Başarılı girişte log'da `RCI oturumu açıldı (ndw4)` görülür.
+KeeneticOS 5.x `x-ndw4-interactive` giriş yöntemini kullanır (Argon2id + HMAC-SHA3-512, 3 aşamalı). Bu firmware'de oluşturulan kullanıcılar eski `x-ndw2` (MD5/SHA256) yöntemiyle **giremez**; şifre doğru olsa da 401 alınır. Exporter router ndw4 sunuyorsa onu kullanır, sunmuyorsa ya da ndw4 başarısız olursa ndw2'ye düşer. Başarılı girişte log'da `RCI session opened (ndw4)` görülür.
 
 ## Sorun giderme
 
 - **Dashboard boş / `keenetic_up` = 0:** `docker logs keenetic-exporter` ile log'a bakın.
-- **`auth başarısız: 401`:** Önce tarayıcıdan aynı kullanıcıyla giriş yapmayı deneyin. Tarayıcıdan girilebiliyorsa sorun giriş yönteminde olabilir; firmware güncellemesinden sonra yöntem değişmiş olabilir. Web arayüzünün `main-*.js` dosyasında `authenticateWithNdw4` / `phase1Crypto` kısmını exporter'daki `_auth_ndw4` ile karşılaştırın.
-- **Router log'unda `terminated a user session [monitor#...]`:** Exporter her cihaza tek oturumla bağlanır ve bu oturum sürekli kullanıldığı için kapanmaz. Bu mesaj sık sık görülüyorsa (ör. 5 dk'da bir) oturumlar boşta kalıp kapanıyor demektir; `docker logs keenetic-exporter | grep 'oturumu açıldı'` ile giriş sıklığına bakın.
-- **`önceki giriş başarısızdı, N sn sonra tekrar denenecek`:** Hatalı girişten sonra exporter, IP kilitlenmesin diye 15 dk bekler (`KEENETIC_AUTH_BACKOFF`). Bekleme süresini sıfırlamak için container'ı yeniden oluşturun.
+- **`auth failed: 401`:** Önce tarayıcıdan aynı kullanıcıyla giriş yapmayı deneyin. Tarayıcıdan girilebiliyorsa sorun giriş yönteminde olabilir; firmware güncellemesinden sonra yöntem değişmiş olabilir. Web arayüzünün `main-*.js` dosyasında `authenticateWithNdw4` / `phase1Crypto` kısmını exporter'daki `_auth_ndw4` ile karşılaştırın.
+- **Router log'unda `terminated a user session [monitor#...]`:** Exporter her cihaza tek oturumla bağlanır ve bu oturum sürekli kullanıldığı için kapanmaz. Bu mesaj sık sık görülüyorsa (ör. 5 dk'da bir) oturumlar boşta kalıp kapanıyor demektir; `docker logs keenetic-exporter | grep 'session opened'` ile giriş sıklığına bakın.
+- **`previous login failed, retrying in N s`:** Hatalı girişten sonra exporter, IP kilitlenmesin diye 15 dk bekler (`KEENETIC_AUTH_BACKOFF`). Bekleme süresini sıfırlamak için container'ı yeniden oluşturun.
 
 ## Notlar
 
@@ -206,6 +228,7 @@ KeeneticOS 5.x `x-ndw4-interactive` giriş yöntemini kullanır (Argon2id + HMAC
 - İstemci listesi controller'dan ve her mesh üyesinden arka planda 30 sn'de bir okunur (`CLIENTS_INTERVAL`); 90 sn'den eski veriler gösterilmez.
 - Grafana dışında portlar dışarı açılmaz. Gerekirse 3000'i yalnızca yönetim ağına açın.
 - Toplama aralığı 30 sn (`prometheus/prometheus.yml`).
+- Kullanım süresi panosundaki gece kullanımı (23:00–06:00) ve günlük süre, saat dilimi olarak sabit UTC+3 kullanır.
 - Çevredeki ağ taraması bant başına birkaç saniye sürdüğü için her toplamada yapılmaz; varsayılan 5 dk'da bir (`SITE_SURVEY_INTERVAL`). Kapatmak için `SITE_SURVEY_INTERFACES=` boş bırakılır.
 - Tarama ana router'dan ve her mesh üyesinden (IP'leri `show mws member`'dan otomatik alınır) ayrı ayrı yapılır; her cihaz kendi konumundaki ağları görür. Node'lara da aynı `monitor` kullanıcısıyla girilir.
 - Radyo durumu (kanal, gerçek/ayarlanan genişlik, sıcaklık) her cihazdan arka planda 1 dk'da bir okunur (`RADIO_INTERVAL`). Mesh bağlantısı (backhaul) için ayrı genişlik ayarı yoktur; controller'ın 5 GHz radyosu hangi genişlikte çalışıyorsa mesh bağlantısı da onu kullanır.

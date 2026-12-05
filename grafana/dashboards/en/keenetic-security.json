@@ -1,6 +1,6 @@
 {
   "uid": "keenetic-security",
-  "title": "Keenetic · Güvenlik",
+  "title": "Keenetic · Security",
   "tags": [
     "keenetic"
   ],
@@ -16,12 +16,12 @@
     {
       "id": 34,
       "type": "table",
-      "title": "Giriş koruması (brute-force)",
+      "title": "Login protection (brute force)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router → Sistem Güvenliği → Kimlik Doğrulama Güvenliği. Bir IP, izleme aralığı içinde eşik kadar hatalı giriş yaparsa kilitleme süresi boyunca engellenir. Engelli = şu anda engellenen IP sayısı; Takipte = hatalı giriş yapmış ama henüz engellenmemiş IP sayısı; Eşik/Kilit/Aralık = router ayarları. Toplam, router açıldığından beri sayılır.",
+      "description": "Router → System Security → Authentication security. An IP that fails to log in as many times as the threshold within the observation window is blocked for the lockout time. Blocked = IPs blocked now; Watched = IPs that failed to log in but are not blocked yet; Threshold/Lockout/Window = router settings. Total is counted since the router started.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -134,16 +134,16 @@
               "Value #H": 9
             },
             "renameByName": {
-              "device": "Cihaz",
-              "protocol": "Protokol",
-              "Value #A": "Koruma",
-              "Value #B": "Engelli",
-              "Value #C": "Takipte",
-              "Value #D": "Son 1 saat",
-              "Value #E": "Toplam",
-              "Value #F": "Eşik",
-              "Value #G": "Kilit (dk)",
-              "Value #H": "Aralık (dk)"
+              "device": "Device",
+              "protocol": "Protocol",
+              "Value #A": "Protection",
+              "Value #B": "Blocked",
+              "Value #C": "Watched",
+              "Value #D": "Last hour",
+              "Value #E": "Total",
+              "Value #F": "Threshold",
+              "Value #G": "Lockout (min)",
+              "Value #H": "Window (min)"
             }
           }
         },
@@ -152,7 +152,7 @@
           "options": {
             "sort": [
               {
-                "field": "Cihaz"
+                "field": "Device"
               }
             ]
           }
@@ -168,7 +168,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -180,7 +180,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Protokol"
+              "options": "Protocol"
             },
             "properties": [
               {
@@ -192,7 +192,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Protokol"
+              "options": "Protocol"
             },
             "properties": [
               {
@@ -219,7 +219,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Koruma"
+              "options": "Protection"
             },
             "properties": [
               {
@@ -229,11 +229,11 @@
                     "type": "value",
                     "options": {
                       "1": {
-                        "text": "Açık",
+                        "text": "Enabled",
                         "color": "green"
                       },
                       "0": {
-                        "text": "Kapalı",
+                        "text": "Disabled",
                         "color": "orange"
                       }
                     }
@@ -251,7 +251,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Engelli"
+              "options": "Blocked"
             },
             "properties": [
               {
@@ -281,7 +281,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Takipte"
+              "options": "Watched"
             },
             "properties": [
               {
@@ -311,7 +311,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Son 1 saat"
+              "options": "Last hour"
             },
             "properties": [
               {
@@ -347,12 +347,12 @@
     {
       "id": 37,
       "type": "table",
-      "title": "Saldıran IP'ler (router günlüğü)",
+      "title": "Attacking IPs (router log)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router günlüklerinden (her cihazda Tanılama → Sistem Günlüğü): giriş korumasının engellediği IP'ler (\"ban remote host\") ve router'ın kötü niyetli saydığı istekler (\"malicious request\"). Üstteki zaman aralığına göre süzülür: yalnız o aralıkta görülen IP'ler listelenir, Engelleme ve Kötü istek o aralıktaki sayılardır. Son istekler IP başına son 5 yoldur. IP'ye tıklayınca AbuseIPDB'de açılır.",
+      "description": "From the router logs (on each device: Diagnostics → System log): IPs blocked by login protection (\"ban remote host\") and requests the router considered malicious (\"malicious request\"). Filtered by the time range above: only IPs seen in that range are listed, and Bans and Malicious requests are counts within it. Recent requests are the last 5 paths per IP. Click an IP to open it on AbuseIPDB.",
       "gridPos": {
         "x": 12,
         "y": 0,
@@ -434,14 +434,14 @@
               "paths": 7
             },
             "renameByName": {
-              "Value #A": "Son görülme",
-              "device": "Cihaz",
+              "Value #A": "Last seen",
+              "device": "Device",
               "ip": "IP",
-              "protocol": "Protokol",
-              "Value #B": "Engelleme",
-              "Value #C": "Kötü istek",
-              "Value #E": "Engel bitişi",
-              "paths": "Son istekler"
+              "protocol": "Protocol",
+              "Value #B": "Bans",
+              "Value #C": "Malicious requests",
+              "Value #E": "Ban ends",
+              "paths": "Recent requests"
             }
           }
         },
@@ -450,7 +450,7 @@
           "options": {
             "sort": [
               {
-                "field": "Son görülme",
+                "field": "Last seen",
                 "desc": true
               }
             ]
@@ -467,7 +467,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Son görülme"
+              "options": "Last seen"
             },
             "properties": [
               {
@@ -483,7 +483,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Engel bitişi"
+              "options": "Ban ends"
             },
             "properties": [
               {
@@ -499,7 +499,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -533,7 +533,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Protokol"
+              "options": "Protocol"
             },
             "properties": [
               {
@@ -564,7 +564,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Engelleme"
+              "options": "Bans"
             },
             "properties": [
               {
@@ -598,7 +598,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Kötü istek"
+              "options": "Malicious requests"
             },
             "properties": [
               {
@@ -617,12 +617,12 @@
     {
       "id": 35,
       "type": "stat",
-      "title": "DoS koruması",
+      "title": "DoS protection",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router → Sistem Güvenliği → Bağlantı Limitleri. İnternetten gelen bağlantılar eşiği aşarsa koruma devreye girer.",
+      "description": "Router → System Security → Connection limits. Protection kicks in when connections from the internet exceed the threshold.",
       "gridPos": {
         "x": 0,
         "y": 8,
@@ -653,7 +653,7 @@
                   "color": "green"
                 },
                 "1": {
-                  "text": "Devrede",
+                  "text": "Active",
                   "color": "red"
                 }
               }
@@ -691,12 +691,12 @@
     {
       "id": 36,
       "type": "timeseries",
-      "title": "Bağlantı sayısı",
+      "title": "Connections",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Bağlantı tablosundaki kayıtlar: genel = internetten gelen, özel = yerel ağdan.",
+      "description": "Entries in the connection table: public = from the internet, private = from the local network.",
       "gridPos": {
         "x": 6,
         "y": 8,
@@ -711,7 +711,7 @@
             "uid": "prometheus"
           },
           "expr": "keenetic_conntrack_connections{scope=\"public\"}",
-          "legendFormat": "{{device}} genel"
+          "legendFormat": "{{device}} public"
         },
         {
           "refId": "B",
@@ -720,7 +720,7 @@
             "uid": "prometheus"
           },
           "expr": "keenetic_conntrack_connections{scope=\"private\"}",
-          "legendFormat": "{{device}} özel"
+          "legendFormat": "{{device}} private"
         }
       ],
       "fieldConfig": {
@@ -748,12 +748,12 @@
     {
       "id": 60,
       "type": "table",
-      "title": "Yönetici girişleri (router günlüğü)",
+      "title": "Admin logins (router log)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router günlüklerindeki \"started a user session\" satırları; exporter'ın kendi kullanıcısı ve router'ın iç oturumları hariç. Üstteki zaman aralığında görülen girişler; aynı kullanıcı, adres ve tarayıcı tek satırda, son giriş zamanıyla. Kaynak: İnternet = router'a internetten (ör. PPPoE0 üzerinden) giriş, Telegram'a 🔴 uyarı gider; Yerel ağ = ev ağından ya da VPN'den, 🟠 uyarı gider; Keenetic bulutu = mobil uygulama ve uzaktan yönetim: gerçek IP görünmez (bulut sunucusunun adresi görünür) ve sık oturum açtığı için uyarı üretmez. IP'ye tıklayınca AbuseIPDB'de açılır.",
+      "description": "\"started a user session\" lines from the router logs; the exporter's own user and the router's internal sessions excluded. Logins seen in the time range above; the same user, address and browser are one row, with the last login time. Source: Internet = login to the router from the internet (e.g. over PPPoE0), sends a 🔴 Telegram alert; Local network = from the home network or a VPN, sends a 🟠 alert; Keenetic cloud = mobile app and remote management: the real IP is not visible (the cloud server's address is shown) and it logs in often, so it raises no alert. Click an IP to open it on AbuseIPDB.",
       "gridPos": {
         "x": 0,
         "y": 15,
@@ -789,13 +789,13 @@
               "client": 6
             },
             "renameByName": {
-              "Value": "Son giriş",
-              "scope": "Kaynak",
-              "device": "Cihaz",
-              "user": "Kullanıcı",
+              "Value": "Last login",
+              "scope": "Source",
+              "device": "Device",
+              "user": "User",
               "ip": "IP",
-              "interface": "Arayüz",
-              "client": "İstemci"
+              "interface": "Interface",
+              "client": "Client"
             }
           }
         },
@@ -804,7 +804,7 @@
           "options": {
             "sort": [
               {
-                "field": "Son giriş",
+                "field": "Last login",
                 "desc": true
               }
             ]
@@ -821,7 +821,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Son giriş"
+              "options": "Last login"
             },
             "properties": [
               {
@@ -837,7 +837,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Kaynak"
+              "options": "Source"
             },
             "properties": [
               {
@@ -857,15 +857,15 @@
                     "type": "value",
                     "options": {
                       "internet": {
-                        "text": "İnternet",
+                        "text": "Internet",
                         "color": "red"
                       },
-                      "yerel": {
-                        "text": "Yerel ağ",
+                      "local": {
+                        "text": "Local network",
                         "color": "orange"
                       },
-                      "bulut": {
-                        "text": "Keenetic bulutu",
+                      "cloud": {
+                        "text": "Keenetic cloud",
                         "color": "text"
                       }
                     }
@@ -877,7 +877,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -889,7 +889,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Kullanıcı"
+              "options": "User"
             },
             "properties": [
               {
@@ -923,7 +923,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Arayüz"
+              "options": "Interface"
             },
             "properties": [
               {
@@ -942,7 +942,7 @@
   ],
   "links": [
     {
-      "title": "Panolar",
+      "title": "Dashboards",
       "type": "dashboards",
       "tags": [
         "keenetic"

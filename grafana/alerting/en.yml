@@ -1,7 +1,15 @@
+# GENERATED from tr.yml by tools/i18n_build.py (en); edit tr.yml and rebuild.
+
 apiVersion: 1
 
-# Her kural: A = Prometheus sorgusu, B = eşik (A > 0 ya da A < 1).
-# Sorun yoksa sorgu boş dönebilir; bu yüzden noDataState: OK.
+
+templates:
+  - orgId: 1
+    name: keenetic-telegram
+    template: |
+      {{ define "keenetic.telegram" }}{{ range .Alerts }}{{ if eq .Status "firing" }}{{ .Annotations.summary }}
+      {{ .Annotations.description }}{{ else }}✅ Resolved: {{ .Annotations.summary }}{{ end }}
+      {{ end }}{{ end }}
 
 groups:
   - orgId: 1
@@ -10,15 +18,15 @@ groups:
     interval: 1m
     rules:
       - uid: keenetic-down
-        title: Router'a erişilemiyor
+        title: Router unreachable
         condition: B
         for: 5m
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 Router'a erişilemiyor"
-          description: "Exporter 5 dakikadır controller'dan veri alamıyor (router kapalı, ağ sorunu ya da giriş hatası). Kontrol: docker logs keenetic-exporter"
+          summary: "🔴 Router unreachable"
+          description: "The exporter has not received data from the controller for 5 minutes (router off, network problem or login error). Check: docker logs keenetic-exporter"
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -26,7 +34,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Exporter ayaktaysa keenetic_up, değilse scrape durumu (up)
               expr: '1 - (keenetic_up or up{job="keenetic"} * 0)'
           - refId: B
             datasourceUid: __expr__
@@ -38,15 +45,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-member-lost
-        title: Mesh üyesi kayboldu
+        title: Mesh member lost
         condition: B
         for: 3m
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 Mesh üyesi kayboldu: {{ .Labels.name }}"
-          description: "{{ .Labels.name }} ({{ .Labels.mac }}) mesh listesinde yok ya da internete erişemiyor."
+          summary: "🔴 Mesh member lost: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} ({{ .Labels.mac }}) is missing from the mesh list or has no internet access."
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
@@ -54,9 +61,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Son 1 saatte görülüp şimdi listede olmayan üyeler (router erişilebilirken),
-              # ya da listede olup interneti olmayanlar. Üyeler internet durumunu controller'dan
-              # aldığı için controller'ın interneti yokken bu kısım üretmez (İnternet bağlantısı yok uyarısı var).
               expr: >-
                 (count by (mac, name) (max_over_time(keenetic_mesh_member_info[1h]))
                   unless on(mac) keenetic_mesh_member_info
@@ -72,15 +76,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-backhaul-reset
-        title: Mesh bağlantısı yeniden kuruldu
+        title: Mesh link re-established
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Mesh bağlantısı yeniden kuruldu: {{ .Labels.name }}"
-          description: "{{ .Labels.name }} mesh bağlantısı son 10 dakikada koptu ve yeniden kuruldu."
+          summary: "🟠 Mesh link re-established: {{ .Labels.name }}"
+          description: "The mesh link of {{ .Labels.name }} dropped and came back in the last 10 minutes."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -99,16 +103,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-width-degraded
-        title: Kanal genişliği düştü
+        title: Channel width dropped
         condition: B
-        # Yeniden başlatma sonrası DFS dinlemesi (CAC) ~10 dk sürer
         for: 15m
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Kanal genişliği düştü: {{ .Labels.device }} {{ .Labels.band }}"
-          description: "{{ .Labels.device }} {{ .Labels.band }} radyosu 15 dakikadır ayarlanandan dar çalışıyor (oran {{ .Values.A }}). 5 GHz'te genelde radar (DFS) sonrası olur; mesh bağlantı hızı da düşer."
+          summary: "🟠 Channel width dropped: {{ .Labels.device }} {{ .Labels.band }}"
+          description: "The {{ .Labels.device }} {{ .Labels.band }} radio has been running narrower than configured for 15 minutes (ratio {{ .Values.A }}). On 5 GHz this usually follows radar (DFS); the mesh link rate drops too."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -127,16 +130,15 @@ groups:
                 - evaluator: { type: lt, params: [1] }
 
       - uid: keenetic-dfs-radar
-        title: Radar algılandı
+        title: Radar detected
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
-        # Kanal başına tek mesaj; radar 10 dakika içinde tekrarlarsa yeni mesaj gelmez
         labels: { severity: warning, notify: once }
         annotations:
-          summary: "📡 Radar algılandı: {{ .Labels.device }}{{ if .Labels.channel }} kanal {{ .Labels.channel }}{{ end }}"
-          description: "{{ if eq .Labels.detector \"RDD2\" }}Router arka planda {{ if .Labels.channel }}kanal {{ .Labels.channel }}'i{{ else }}bir DFS kanalını{{ end }} dinlerken radar algıladı. O kanal 30 dakika kullanılamaz; şu an kullanılan kanal etkilenmez.{{ else }}Router'ın kullandığı {{ if .Labels.channel }}kanal {{ .Labels.channel }}'de{{ else }}5 GHz kanalında{{ end }} radar algılandı. 5 GHz başka kanala geçer; bağlantı kısa süre kopabilir, kanal genişliği düşebilir.{{ end }} Sık tekrarlanırsa 5 GHz'i radar görülmeyen bir kanala sabitleyin (Wi-Fi dashboard'unda Radar algılamaları tablosu)."
+          summary: "📡 Radar detected: {{ .Labels.device }}{{ if .Labels.channel }} channel {{ .Labels.channel }}{{ end }}"
+          description: "{{ if eq .Labels.detector \"RDD2\" }}The router detected radar while listening to {{ if .Labels.channel }}channel {{ .Labels.channel }}{{ else }}a DFS channel{{ end }} in the background. That channel cannot be used for 30 minutes; the channel in use is not affected.{{ else }}Radar was detected on {{ if .Labels.channel }}channel {{ .Labels.channel }}, {{ end }}the channel the router uses. 5 GHz moves to another channel; the connection may drop briefly and the channel width may drop.{{ end }} If it happens often, fix 5 GHz to a channel without radar (Radar detections table on the Wi-Fi dashboard)."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -144,7 +146,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Router günlüğündeki "DFS radar detected" satırları; son 10 dakikadakiler
               expr: 'keenetic_radio_dfs_radar_last_seen_seconds > time() - 600'
           - refId: B
             datasourceUid: __expr__
@@ -156,16 +157,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-internet-down
-        title: İnternet bağlantısı yok
+        title: No internet connection
         condition: B
         for: 2m
         noDataState: OK
         execErrState: Error
-        # "Düzeldi" yerine "İnternet geri geldi" uyarısı kesinti süresiyle gelir
         labels: { severity: critical, notify: once }
         annotations:
-          summary: "🔴 İnternet bağlantısı yok"
-          description: "Router 2 dakikadır internete erişemiyor. Bu mesaj bağlantı gelince iletilir; kesintinin başlangıcı Olay Saati'dir. Bağlantı gelince kesinti süresi ayrıca bildirilir."
+          summary: "🔴 No internet connection"
+          description: "The router has had no internet access for 2 minutes. This message is delivered once the connection is back; the outage started at the Event Time. The outage duration is reported separately when the connection returns."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -173,7 +173,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Router kendi kontrolünü yapar (ağ geçidi, DNS, captive)
               expr: '1 - keenetic_internet_up'
           - refId: B
             datasourceUid: __expr__
@@ -185,15 +184,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-internet-restored
-        title: İnternet geri geldi
+        title: Internet is back
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: info, notify: once }
         annotations:
-          summary: "🟢 İnternet geri geldi: {{ .Labels.text }} kesinti"
-          description: "Kesinti {{ .Labels.started }} – {{ .Labels.ended }} arasında sürdü (router saati)."
+          summary: "🟢 Internet is back: {{ .Labels.text }} outage"
+          description: "The outage lasted from {{ .Labels.started }} to {{ .Labels.ended }} (router time)."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -201,9 +200,7 @@ groups:
             model:
               refId: A
               instant: true
-              # Exporter biten kesintiyi yeni bir seri olarak verir; 10 dk önce olmayan seri = yeni biten kesinti.
-              # 2 dk'dan kısa kesintiler "İnternet bağlantısı yok" uyarısı da üretmediği için bildirilmez
-              expr: 'keenetic_internet_outage_seconds{ended!="sürüyor"} > 120 unless keenetic_internet_outage_seconds offset 10m'
+              expr: 'keenetic_internet_outage_seconds{ended!="ongoing"} > 120 unless keenetic_internet_outage_seconds offset 10m'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -214,15 +211,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-pingcheck-failing
-        title: Ping kontrolü başarısız, hat açık
+        title: Ping check failing, line up
         condition: B
         for: 3m
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Ping kontrolü başarısız: {{ .Labels.interface }}"
-          description: "{{ .Labels.interface }} bağlı ve ağ geçidi yanıt veriyor, ama ping kontrolü 3 dakikadır başarısız. Router bu durumda IPv4 rotasını kapatıp açar: paket kaybı olur, VPN'ler kopar. Kontrol hedefi erişilemiyor olabilir (Otomatik modda captive.keenetic.net); İnternet → bağlantı ayarları → Ping Check'te hedef olarak 8.8.8.8 ve 1.1.1.1 gibi adresler girin."
+          summary: "🟠 Ping check failing: {{ .Labels.interface }}"
+          description: "{{ .Labels.interface }} is connected and the gateway answers, but the ping check has been failing for 3 minutes. In this state the router takes the IPv4 route down and up again: packets are lost and VPNs drop. The check target may be unreachable (captive.keenetic.net in Automatic mode); under Internet → connection settings → Ping Check, enter addresses such as 8.8.8.8 and 1.1.1.1 as targets."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -230,7 +227,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Hattın kendisi sağlamken kontrol hedefinin erişilemediği durum (21 Ekim 2026'daki gibi)
               expr: >-
                 (1 - keenetic_pingcheck_pass)
                 * on(interface) group_left() (keenetic_wan_up == 1)
@@ -245,15 +241,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-wan-reconnect
-        title: İnternet yeniden bağlandı
+        title: Internet reconnected
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning, notify: once }
         annotations:
-          summary: "🟠 İnternet bağlantısı yeniden kuruldu: {{ .Labels.interface }}"
-          description: "{{ .Labels.interface }} bağlantısı son 10 dakikada koptu ve yeniden kuruldu (PPPoE oturumu yenilendi)."
+          summary: "🟠 Internet connection re-established: {{ .Labels.interface }}"
+          description: "The {{ .Labels.interface }} connection dropped and came back in the last 10 minutes (PPPoE session renewed)."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -272,15 +268,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-device-reboot
-        title: Cihaz yeniden başladı
+        title: Device restarted
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Yeniden başladı: {{ .Labels.device }}"
-          description: "{{ .Labels.device }} son 10 dakikada yeniden başladı (elektrik kesintisi, güncelleme ya da çökme)."
+          summary: "🟠 Restarted: {{ .Labels.device }}"
+          description: "{{ .Labels.device }} restarted in the last 10 minutes (power cut, update or crash)."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -299,15 +295,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-vpn-down
-        title: VPN bağlantısı koptu
+        title: VPN connection lost
         condition: B
         for: 3m
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 VPN bağlantısı koptu: {{ .Labels.name }}"
-          description: "{{ .Labels.name }} ({{ .Labels.interface }}) açık ama 3 dakikadır bağlı değil."
+          summary: "🔴 VPN connection lost: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} ({{ .Labels.interface }}) is enabled but has not been connected for 3 minutes."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -315,7 +311,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Ayarda kapalı tüneller uyarı üretmez
               expr: 'keenetic_vpn_enabled == 1 and keenetic_vpn_up == 0'
           - refId: B
             datasourceUid: __expr__
@@ -327,15 +322,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-reach-operator-down
-        title: Operatöre erişilemiyor
+        title: Operator unreachable
         condition: B
         for: 3m
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 {{ .Labels.operator }} ağına erişilemiyor"
-          description: "İnternet açık, başka operatörlere erişim var; ama {{ .Labels.operator }} ağındaki hedefler 3 dakikadır yanıt vermiyor. Sorun büyük olasılıkla operatörler arası bağlantıda; bu ağdaki VPN sunucuları ve siteler etkilenir.{{ if .Labels.stop }}\nYolun kesildiği yer: {{ .Labels.stop }}\nYol: {{ .Labels.path }}{{ end }}"
+          summary: "🟠 {{ .Labels.operator }} network unreachable"
+          description: "The internet is up and other operators are reachable, but targets on the {{ .Labels.operator }} network have not answered for 3 minutes. The problem is most likely in the link between operators; VPN servers and sites on this network are affected.{{ if .Labels.stop }}\nPath breaks at: {{ .Labels.stop }}\nPath: {{ .Labels.path }}{{ end }}"
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -343,12 +338,10 @@ groups:
             model:
               refId: A
               instant: true
-              # İnternet tümden yoksa uyarı gelmez (İnternet bağlantısı yok uyarısı var).
-              # Exporter'ın kesinti başında aldığı traceroute özeti etiket olarak eklenir.
               expr: |
                 (
                   ((keenetic_reach_operator_up == 0) + 1 and on() (count(keenetic_reach_operator_up == 1) > 0))
-                  * on(operator) group_left(stop, path) (keenetic_reach_outage_seconds{ended="sürüyor"} * 0 + 1)
+                  * on(operator) group_left(stop, path) (keenetic_reach_outage_seconds{ended="ongoing"} * 0 + 1)
                 )
                 or on(operator)
                 ((keenetic_reach_operator_up == 0) + 1 and on() (count(keenetic_reach_operator_up == 1) > 0))
@@ -362,15 +355,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-radio-hot
-        title: Radyo sıcaklığı yüksek
+        title: Radio temperature high
         condition: B
         for: 15m
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Radyo ısınıyor: {{ .Labels.device }} {{ .Labels.band }}"
-          description: "{{ .Labels.device }} {{ .Labels.band }} radyosu 15 dakikadır 80 °C üzerinde ({{ .Values.A }} °C). Normalde 50–65 °C; cihazın havalandırmasını ve üstünün kapalı olmadığını kontrol edin."
+          summary: "🟠 Radio overheating: {{ .Labels.device }} {{ .Labels.band }}"
+          description: "The {{ .Labels.device }} {{ .Labels.band }} radio has been above 80 °C for 15 minutes ({{ .Values.A }} °C). Normally 50–65 °C; check the device's ventilation and that nothing covers it."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -378,7 +371,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Son 5 günde en yüksek 64 °C görüldü; eşik buna göre seçildi
               expr: 'max by (device, band) (keenetic_radio_temperature_celsius)'
           - refId: B
             datasourceUid: __expr__
@@ -390,15 +382,15 @@ groups:
                 - evaluator: { type: gt, params: [80] }
 
       - uid: keenetic-firmware-update
-        title: Yazılım güncellemesi var
+        title: Firmware update available
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: info }
         annotations:
-          summary: "🔵 Yazılım güncellemesi var: {{ .Labels.device }}"
-          description: "{{ .Labels.device }} için {{ .Labels.channel }} kanalında {{ .Labels.available }} sürümü yayınlandı. Exporter güncelleme kurmaz; kurulum router arayüzünden yapılır."
+          summary: "🔵 Firmware update available: {{ .Labels.device }}"
+          description: "Version {{ .Labels.available }} has been released on the {{ .Labels.channel }} channel for {{ .Labels.device }}. The exporter does not install updates; install it from the router's web interface."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -417,15 +409,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-login-blocked
-        title: Giriş denemesi engellendi
+        title: Login attempt blocked
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 Hatalı giriş nedeniyle IP engellendi: {{ .Labels.device }} {{ .Labels.protocol }}"
-          description: "{{ .Labels.device }} üzerinde {{ .Labels.protocol }} için {{ .Values.A }} IP engellendi (art arda hatalı şifre). IP adresi router'da Tanılama → Sistem Günlüğü'nde \"ban remote host\" satırında görünür; exporter router günlüğünü okuyabiliyorsa bunun yerine IP'li \"IP engellendi\" uyarısı gelir. Exporter'ın şifresi değiştiyse sebep o olabilir."
+          summary: "🔴 IP blocked after failed logins: {{ .Labels.device }} {{ .Labels.protocol }}"
+          description: "{{ .Labels.device }} blocked {{ .Values.A }} IP(s) for {{ .Labels.protocol }} (repeated wrong passwords). The IP address appears on the router under Diagnostics → System log in a \"ban remote host\" line; if the exporter can read the router log, you get the \"IP banned\" alert with the IP instead. If the exporter's password changed, that may be the cause."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -433,9 +425,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Router günlüğünden IP'li uyarı gelen engeller tekrar bildirilmez (aşağıdaki kural).
-              # Router engeli birkaç saniye geç kaldırıyor, sayaç da dakikada bir okunuyor;
-              # bu yüzden engel bittikten sonra 5 dk daha susulur.
               expr: 'keenetic_lockout_current_blocked unless on(device) (keenetic_security_ban_until_seconds - time() > -300)'
           - refId: B
             datasourceUid: __expr__
@@ -447,15 +436,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-ip-banned
-        title: IP engellendi
+        title: IP banned
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 IP engellendi: {{ .Labels.ip }} → {{ .Labels.device }} {{ .Labels.protocol }}"
-          description: "{{ .Labels.device }}, {{ .Labels.ip }} adresini {{ .Labels.protocol }} için engelledi (art arda hatalı giriş ya da kötü niyetli istek).{{ if .Labels.paths }} Son istekler: {{ .Labels.paths }}{{ end }} IP bilgisi: https://www.abuseipdb.com/check/{{ .Labels.ip }}"
+          summary: "🔴 IP banned: {{ .Labels.ip }} → {{ .Labels.device }} {{ .Labels.protocol }}"
+          description: "{{ .Labels.device }} banned {{ .Labels.ip }} for {{ .Labels.protocol }} (repeated failed logins or malicious requests).{{ if .Labels.paths }} Recent requests: {{ .Labels.paths }}{{ end }} IP info: https://www.abuseipdb.com/check/{{ .Labels.ip }}"
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -463,7 +452,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Router günlüğündeki "ban remote host" satırları; değer = kalan süre (sn)
               expr: >-
                 (keenetic_security_ban_until_seconds - time() > 0)
                 * on(device, ip) group_left(paths) keenetic_security_ip_info
@@ -477,15 +465,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-dos-active
-        title: DoS koruması devrede
+        title: DoS protection active
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 DoS koruması devrede: {{ .Labels.device }}"
-          description: "{{ .Labels.device }} internetten gelen bağlantılar eşiği aştığı için bağlantı taşması korumasını devreye aldı."
+          summary: "🔴 DoS protection active: {{ .Labels.device }}"
+          description: "{{ .Labels.device }} turned on connection flood protection because connections from the internet exceeded the threshold."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -504,16 +492,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-client-arrived
-        title: Cihaz eve geldi
+        title: Device came home
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
-        # notify=once: telegram.yml'de "Düzeldi" mesajı göndermeyen yola gider
         labels: { severity: info, notify: once }
         annotations:
-          summary: "🏠 Eve geldi: {{ .Labels.name }}"
-          description: "{{ .Labels.name }} en az 4 saattir Wi-Fi'de görünmüyordu, şimdi ağa bağlandı."
+          summary: "🏠 Came home: {{ .Labels.name }}"
+          description: "{{ .Labels.name }} had not been seen on Wi-Fi for at least 4 hours and has now joined the network."
         data:
           - refId: A
             relativeTimeRange: { from: 15000, to: 0 }
@@ -521,10 +508,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Son 5 dakikada görülen ama ondan önceki 4 saatte hiç görülmeyen Wi-Fi
-              # istemcileri. Son 5 dakikaya bakmak, ilk dakikalardaki kopma ve node
-              # değiştirmede ikinci bildirimi önler. Exporter ya da router o 4 saatte
-              # çoğunlukla çalışmıyorsa (veri yok) herkes "geldi" sayılmasın.
               expr: >-
                 group by (mac, name) (max_over_time(keenetic_wifi_client_rssi_dbm[5m]))
                 unless on(mac) group by (mac) (max_over_time(keenetic_wifi_client_rssi_dbm[4h] offset 5m))
@@ -540,15 +523,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-admin-login
-        title: Yönetici girişi
+        title: Admin login
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning, notify: once }
         annotations:
-          summary: "{{ if eq .Labels.scope \"internet\" }}🔴 İnternetten yönetici girişi{{ else }}🟠 Yönetici girişi (yerel ağ){{ end }}: {{ .Labels.user }} → {{ .Labels.device }}"
-          description: "{{ .Labels.user }} kullanıcısı {{ .Labels.ip }}{{ if .Labels.interface }} ({{ .Labels.interface }}){{ end }} adresinden {{ .Labels.client }} ile giriş yaptı. Siz değilseniz yönetici şifresini değiştirin.{{ if eq .Labels.scope \"internet\" }} IP bilgisi: https://www.abuseipdb.com/check/{{ .Labels.ip }}{{ end }}"
+          summary: "{{ if eq .Labels.scope \"internet\" }}🔴 Admin login from the internet{{ else }}🟠 Admin login (local network){{ end }}: {{ .Labels.user }} → {{ .Labels.device }}"
+          description: "User {{ .Labels.user }} logged in from {{ .Labels.ip }}{{ if .Labels.interface }} ({{ .Labels.interface }}){{ end }} with {{ .Labels.client }}. If it was not you, change the admin password.{{ if eq .Labels.scope \"internet\" }} IP info: https://www.abuseipdb.com/check/{{ .Labels.ip }}{{ end }}"
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -556,10 +539,7 @@ groups:
             model:
               refId: A
               instant: true
-              # Router günlüğündeki "started a user session" satırları; son 5 dakikadakiler.
-              # Mobil uygulama ve Keenetic bulutu (scope="bulut") gerçek IP'yi göstermez
-              # ve çok sık oturum açar; uyarı üretmez
-              expr: 'keenetic_admin_login_seconds{scope!="bulut"} > time() - 300'
+              expr: 'keenetic_admin_login_seconds{scope!="cloud"} > time() - 300'
           - refId: B
             datasourceUid: __expr__
             model:
@@ -571,15 +551,15 @@ groups:
 
 
       - uid: keenetic-service-stopped
-        title: Servis durdu
+        title: Service stopped
         condition: B
         for: 3m
         noDataState: OK
         execErrState: Error
         labels: { severity: critical }
         annotations:
-          summary: "🔴 Servis durdu: {{ .Labels.service }} → {{ .Labels.device }}"
-          description: "{{ .Labels.device }} üzerinde {{ .Labels.service }} {{ if eq .Labels.kind \"süreç\" }}süreci{{ else }}servisi{{ end }} son 1 saatte çalışıyordu, 3 dakikadır çalışmıyor."
+          summary: "🔴 Service stopped: {{ .Labels.service }} → {{ .Labels.device }}"
+          description: "The {{ .Labels.service }} {{ if eq .Labels.kind \"process\" }}process{{ else }}service{{ end }} on {{ .Labels.device }} was running in the last hour but has not been running for 3 minutes."
         data:
           - refId: A
             relativeTimeRange: { from: 3600, to: 0 }
@@ -587,10 +567,6 @@ groups:
             model:
               refId: A
               instant: true
-              # KeeneticOS servisi: ayarlarda açık ama durmuş. Servis olmayan süreç (ör.
-              # Entware'den tailscaled): listeden çıkmış (cihaz okunabilirken).
-              # İsteğe bağlı çalışanlar ve kendi uyarısı olanlar (VPN, PPPoE) hariç;
-              # ayarlarda açık/kapalı bilgisi olmayan servisler (ör. ARP ping check) uyarı üretmez.
               expr: >-
                 group by (device, service, kind) (
                   (keenetic_service_up{service!~"IPERF3|Reboot helper|ARP ping check|LLDP agent on .*|OpenVPN.*|Wireguard.*|PPPoE.*|.*-PPPoE.*"} == 0)
@@ -599,7 +575,7 @@ groups:
                 )
                 or
                 group by (device, service, kind) (
-                  max_over_time(keenetic_service_up{kind="süreç"}[1h]) == 1
+                  max_over_time(keenetic_service_up{kind="process"}[1h]) == 1
                     unless on(device, service) keenetic_service_up
                     and on(device) group by (device) (keenetic_service_up)
                 )
@@ -613,15 +589,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-service-restarted
-        title: Servis yeniden başladı
+        title: Service restarted
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning, notify: once }
         annotations:
-          summary: "🟠 Servis yeniden başladı: {{ .Labels.service }} → {{ .Labels.device }}"
-          description: "{{ .Labels.device }} üzerinde {{ .Labels.service }} son 10 dakikada yeniden başladı (süreç numarası değişti). Tek seferse genelde zararsızdır; sık tekrarlanıyorsa servis çöküyor olabilir."
+          summary: "🟠 Service restarted: {{ .Labels.service }} → {{ .Labels.device }}"
+          description: "{{ .Labels.service }} on {{ .Labels.device }} restarted in the last 10 minutes (process ID changed). Once is usually harmless; if it keeps happening, the service may be crashing."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -629,11 +605,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Mesh'teki bir cihaz son 15 dk'da yeniden başladıysa hiçbiri sayılmaz: kendi
-              # servisleri baştan açılır, controller açılınca mesh üyeleri de Wi-Fi ve
-              # bulut servislerini yeniden başlatır. O durumu "Yeniden başladı" uyarısı bildirir.
-              # İnternet kopup geldiyse de sayılmaz: router DNS proxy'lerini (DoH/DoT) ve
-              # IPv6 DHCP sunucusunu yeni WAN adresiyle yeniden başlatır
               expr: >-
                 changes(keenetic_service_pid{service!~"IPERF3|Reboot helper|ARP ping check|LLDP agent on .*|Link-layer discovery observer|OpenVPN.*|Wireguard.*|PPPoE.*|.*-PPPoE.*"}[10m]) > 0
                 and on() (min(keenetic_system_uptime_seconds) > 900)
@@ -649,15 +620,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-traffic-monitor-stalled
-        title: Trafik İzleme durdu
+        title: Application Traffic Analyser stopped
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: warning }
         annotations:
-          summary: "🟠 Trafik İzleme durdu"
-          description: "İnternet trafiği varken router 30 dakikadır hiçbir uygulama trafiği saymıyor; uygulama bazında trafik panelleri boş kalır. Servis çalışıyor görünse de sayaç takılmış olabilir. Router'ı yeniden başlatmak ya da IntelliQoS'ta uygulama önceliklendirmeyi kapatıp açmak çözebilir."
+          summary: "🟠 Application Traffic Analyser stopped"
+          description: "There is internet traffic, but the router has not counted any application traffic for 30 minutes; the per-application traffic panels stay empty. The counter may be stuck even if the service looks like it is running. Restarting the router or turning application prioritization in IntelliQoS off and on may fix it."
         data:
           - refId: A
             relativeTimeRange: { from: 1800, to: 0 }
@@ -665,7 +636,6 @@ groups:
             model:
               refId: A
               instant: true
-              # Son 30 dakikada hiç trafikli uygulama yok, ama WAN'dan ortalama >100 kb/s indirildi
               expr: >-
                 group(max_over_time(keenetic_application_active[30m]) == 0)
                 and on() (sum(rate(keenetic_wan_receive_bytes_total[30m])) * 8 > 100000)
@@ -679,16 +649,15 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-usage-limit
-        title: Günlük kullanım 1 saati aştı
+        title: Daily usage over 1 hour
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
-        # Günde bir mesaj: gece yarısı sayaç sıfırlanınca sessizce kapanır
         labels: { severity: info, notify: once }
         annotations:
-          summary: "⏱️ {{ .Labels.name }}: bugün 1 saatten fazla {{ .Labels.group }}"
-          description: "{{ .Labels.name }} bugün {{ .Labels.group }} kategorisinde 1 saati aştı. Hangi uygulamalar olduğu Kullanım süresi dashboard'unda (Cihaz başına uygulamalar)."
+          summary: "⏱️ {{ .Labels.name }}: more than 1 hour of {{ .Labels.group }} today"
+          description: "{{ .Labels.name }} went over 1 hour in the {{ .Labels.group }} category today. The applications are on the Usage time dashboard (Applications per device)."
         data:
           - refId: A
             relativeTimeRange: { from: 600, to: 0 }
@@ -696,9 +665,8 @@ groups:
             model:
               refId: A
               instant: true
-              # Kategori başına ayrı sayılır; router'da adı olmayan (yalnız MAC'le görünen) cihazlar hariç
               expr: >-
-                keenetic_client_usage_today_seconds{group=~"Sosyal|Video ve yayın|Oyun", name!~"([0-9a-f]{2}:){5}[0-9a-f]{2}"} > 3600
+                keenetic_client_usage_today_seconds{group_id=~"social|streaming|gaming", name!~"([0-9a-f]{2}:){5}[0-9a-f]{2}"} > 3600
           - refId: B
             datasourceUid: __expr__
             model:
@@ -709,14 +677,14 @@ groups:
                 - evaluator: { type: gt, params: [0] }
 
       - uid: keenetic-log-new-signature
-        title: Günlükte yeni hata imzası
+        title: New error signature in the log
         condition: B
         for: 0s
         noDataState: OK
         execErrState: Error
         labels: { severity: info, notify: once }
         annotations:
-          summary: "🔎 Yeni hata imzası: {{ .Labels.device }} ({{ .Labels.level }})"
+          summary: "🔎 New error signature: {{ .Labels.device }} ({{ if eq .Labels.level \"error\" }}error{{ else }}warning{{ end }})"
           description: "{{ .Labels.signature }}"
         data:
           - refId: A
@@ -725,13 +693,11 @@ groups:
             model:
               refId: A
               instant: true
-              # Açılış dışında son 30 günde görülmemiş imza. Prometheus geçmişine baktığı için exporter yeniden
-              # başlayınca ya da sürüm değişince tekrarlamaz; sayaçlar yeniyken (ilk gün) susar.
               expr: >-
-                group by (device, level, signature) (keenetic_log_issue_lines_total{origin="sistem"})
+                group by (device, level, signature) (keenetic_log_issue_lines_total{origin="system"})
                 unless on(device, level, signature)
-                group by (device, level, signature) (last_over_time(keenetic_log_issue_lines_total{origin="sistem"}[30d] offset 10m))
-                and on(device) group by (device) (last_over_time(keenetic_log_issue_lines_total[1h] offset 1d))
+                group by (device, level, signature) (last_over_time(keenetic_log_issue_lines_total{origin="system"}[30d] offset 10m))
+                and on(device) group by (device) (last_over_time(keenetic_log_issue_lines_total{origin="system"}[1h] offset 1d))
           - refId: B
             datasourceUid: __expr__
             model:

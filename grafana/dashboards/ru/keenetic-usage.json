@@ -1,6 +1,6 @@
 {
   "uid": "keenetic-usage",
-  "title": "Keenetic · Kullanım süresi",
+  "title": "Keenetic · Время использования",
   "tags": [
     "keenetic"
   ],
@@ -14,7 +14,7 @@
   },
   "links": [
     {
-      "title": "Panolar",
+      "title": "Панели",
       "type": "dashboards",
       "tags": [
         "keenetic"
@@ -30,12 +30,12 @@
     {
       "id": 1,
       "type": "bargauge",
-      "title": "Cihaz başına süre (seçili aralık)",
+      "title": "Время по устройствам (выбранный период)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Seçili kategorilerde trafiğin aktığı dakikalar. Bir dakika, o kategoride USAGE_MIN_BYTES (varsayılan 50 KB) üstü trafik varsa sayılır; bildirim gibi küçük arka plan trafiği sayılmaz. Ekran süresi değildir: arka planda çalan video da sayılır, mobil veride geçen süre görünmez.",
+      "description": "Минуты с трафиком в выбранных категориях. Минута засчитывается, если в категории было больше USAGE_MIN_BYTES (по умолчанию 50 КБ) трафика; мелкий фоновый трафик вроде уведомлений не учитывается. Это не экранное время: видео, играющее в фоне, учитывается, а время в мобильной сети не видно.",
       "gridPos": {
         "x": 0,
         "y": 0,
@@ -49,7 +49,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(sum by (name) (increase(keenetic_client_usage_seconds_total{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0)",
+          "expr": "sort_desc(sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0)",
           "instant": true,
           "legendFormat": "{{name}}"
         }
@@ -88,12 +88,12 @@
     {
       "id": 2,
       "type": "table",
-      "title": "Cihaz ve kategori (seçili aralık, dakika)",
+      "title": "Устройство и категория (выбранный период, минуты)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Seçili kategorilerin cihaz başına dakikaları.",
+      "description": "Минуты по устройствам в выбранных категориях.",
       "gridPos": {
         "x": 10,
         "y": 0,
@@ -107,7 +107,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (name, group) (increase(keenetic_client_usage_seconds_total{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0",
+          "expr": "sum by (name, group) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[$__range])) / 60 > 0",
           "instant": true,
           "format": "table"
         }
@@ -126,7 +126,7 @@
           "id": "organize",
           "options": {
             "renameByName": {
-              "name\\group": "Cihaz"
+              "name\\group": "Устройство"
             }
           }
         }
@@ -143,7 +143,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Устройство"
             },
             "properties": [
               {
@@ -162,12 +162,12 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Günlük süre (cihaz başına)",
+      "title": "Время по дням (по устройствам)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Her çubuk bir günün toplamıdır. Günler UTC gece yarısında, yani TSİ 03:00'te başlar; böylece gece yarısından sonraki kullanım önceki güne yazılır.",
+      "description": "Каждый столбец — сумма за день. Сутки начинаются в полночь UTC, то есть в 03:00 по UTC+3, поэтому использование после местной полуночи попадает в предыдущий день.",
       "gridPos": {
         "x": 0,
         "y": 20,
@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1d])) / 60",
+          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1d])) / 60",
           "legendFormat": "{{name}}"
         }
       ],
@@ -220,12 +220,12 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "Saatlik süre (cihaz başına)",
+      "title": "Время по часам (по устройствам)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Saat başına kullanım dakikası (en fazla 60). Gece kullanımını görmek için.",
+      "description": "Минуты использования в час (не более 60). Чтобы видеть ночное использование.",
       "gridPos": {
         "x": 0,
         "y": 29,
@@ -240,7 +240,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) / 60",
+          "expr": "sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) / 60",
           "legendFormat": "{{name}}"
         }
       ],
@@ -275,12 +275,12 @@
     {
       "id": 5,
       "type": "table",
-      "title": "Gece kullanımı (23:00–06:00, seçili aralık)",
+      "title": "Ночное использование (23:00–06:00, выбранный период)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "TSİ (UTC+3) 23:00–06:00 arasındaki dakikalar.",
+      "description": "Минуты между 23:00 и 06:00 по UTC+3.",
       "gridPos": {
         "x": 16,
         "y": 29,
@@ -294,7 +294,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sort_desc(sum by (name) (sum_over_time((sum by (name) (increase(keenetic_client_usage_seconds_total{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) and on() (hour() >= 21 or hour() <= 3))[$__range:1h])) / 60 > 0)",
+          "expr": "sort_desc(sum by (name) (sum_over_time((sum by (name) (increase(keenetic_client_usage_seconds_total{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}[1h])) and on() (hour() >= 21 or hour() <= 3))[$__range:1h])) / 60 > 0)",
           "instant": true,
           "format": "table"
         }
@@ -307,8 +307,8 @@
               "Time": true
             },
             "renameByName": {
-              "name": "Cihaz",
-              "Value": "Gece"
+              "name": "Устройство",
+              "Value": "Ночь"
             }
           }
         }
@@ -322,7 +322,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Устройство"
             },
             "properties": [
               {
@@ -341,12 +341,12 @@
     {
       "id": 6,
       "type": "table",
-      "title": "Cihaz başına uygulamalar (seçili aralık)",
+      "title": "Приложения по устройствам (выбранный период)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Her cihazın en çok zaman geçirdiği uygulamalar; tüm kategoriler (üstteki Kategori seçimi bu tabloyu etkilemez, Cihaz seçimi etkiler). CDN, şifreli trafik, reklam, ağ yönetimi gibi altyapı kalemleri gösterilmez. Aynı dakikada birden çok uygulama kullanılabildiği için toplamlar duvar saatinden uzun olabilir.",
+      "description": "Приложения, в которых каждое устройство провело больше всего времени; все категории (выбор категории выше на эту таблицу не влияет, выбор устройства влияет). Инфраструктурные позиции вроде CDN, зашифрованного трафика, рекламы и управления сетью не показываются. В одну минуту могут использоваться несколько приложений, поэтому суммы могут превышать реальное время.",
       "gridPos": {
         "x": 0,
         "y": 9,
@@ -362,7 +362,7 @@
           },
           "instant": true,
           "format": "table",
-          "expr": "sort_desc(sum by (name, app, group) (increase(keenetic_client_app_usage_seconds_total{name=~\"${cihaz:regex}\", group!~\"Bulut ve CDN|Şifreli|Reklam ve analiz|Ağ yönetimi|Sınıflandırılmamış|İş uygulamaları|Uygulama mağazaları ve güncellemeler|Tünel / VPN\"}[$__range])) / 60 > 0)"
+          "expr": "sort_desc(sum by (name, app, group) (increase(keenetic_client_app_usage_seconds_total{name=~\"${cihaz:regex}\", group_id!~\"cloud_cdn|encrypted|ads|network_mgmt|unclassified|business|app_stores|tunnel_vpn\"}[$__range])) / 60 > 0)"
         }
       ],
       "transformations": [
@@ -379,10 +379,10 @@
               "Value": 3
             },
             "renameByName": {
-              "name": "Cihaz",
-              "app": "Uygulama",
-              "group": "Kategori",
-              "Value": "Süre"
+              "name": "Устройство",
+              "app": "Приложение",
+              "group": "Категория",
+              "Value": "Длительность"
             }
           }
         },
@@ -391,7 +391,7 @@
           "options": {
             "sort": [
               {
-                "field": "Süre",
+                "field": "Длительность",
                 "desc": true
               }
             ]
@@ -408,7 +408,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Süre"
+              "options": "Длительность"
             },
             "properties": [
               {
@@ -446,12 +446,12 @@
     {
       "id": 7,
       "type": "bargauge",
-      "title": "Bugün (router saatiyle)",
+      "title": "Сегодня (по времени роутера)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Bugün gece yarısından bu yana, seçili kategorilerde cihaz başına dakika. Telegram'daki 1 saat uyarısı bu sayaca bakar (Sosyal, Video ve yayın, Oyun; kategori başına ayrı). Exporter yeniden başlarsa o günün sayımı sıfırdan başlar.",
+      "description": "Минуты по устройствам в выбранных категориях с полуночи. Уведомление в Telegram о 1 часе использует этот счётчик (Соцсети, Видео и стриминг, Игры; для каждой категории отдельно). При перезапуске экспортера счёт за день начинается с нуля.",
       "gridPos": {
         "x": 16,
         "y": 20,
@@ -467,7 +467,7 @@
           },
           "instant": true,
           "legendFormat": "{{name}}",
-          "expr": "sort_desc(sum by (name) (keenetic_client_usage_today_seconds{group=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}) / 60 > 0)"
+          "expr": "sort_desc(sum by (name) (keenetic_client_usage_today_seconds{group_id=~\"${kategori:regex}\", name=~\"${cihaz:regex}\"}) / 60 > 0)"
         }
       ],
       "fieldConfig": {
@@ -506,65 +506,65 @@
     "list": [
       {
         "name": "kategori",
-        "label": "Kategori",
+        "label": "Категория",
         "type": "custom",
         "multi": true,
         "includeAll": false,
-        "query": "Sosyal,Video ve yayın,Mesajlaşma,Oyun,Müzik ve ses,Yapay zekâ,Tarayıcılar,Alışveriş",
+        "query": "Соцсети : social,Видео и стриминг : streaming,Мессенджеры : messaging,Игры : gaming,Музыка и аудио : audio,ИИ : ai,Браузеры : browsers,Покупки : shopping",
         "current": {
           "text": [
-            "Sosyal"
+            "Соцсети"
           ],
           "value": [
-            "Sosyal"
+            "social"
           ]
         },
         "options": [
           {
-            "text": "Sosyal",
-            "value": "Sosyal",
+            "text": "Соцсети",
+            "value": "social",
             "selected": true
           },
           {
-            "text": "Video ve yayın",
-            "value": "Video ve yayın",
+            "text": "Видео и стриминг",
+            "value": "streaming",
             "selected": false
           },
           {
-            "text": "Mesajlaşma",
-            "value": "Mesajlaşma",
+            "text": "Мессенджеры",
+            "value": "messaging",
             "selected": false
           },
           {
-            "text": "Oyun",
-            "value": "Oyun",
+            "text": "Игры",
+            "value": "gaming",
             "selected": false
           },
           {
-            "text": "Müzik ve ses",
-            "value": "Müzik ve ses",
+            "text": "Музыка и аудио",
+            "value": "audio",
             "selected": false
           },
           {
-            "text": "Yapay zekâ",
-            "value": "Yapay zekâ",
+            "text": "ИИ",
+            "value": "ai",
             "selected": false
           },
           {
-            "text": "Tarayıcılar",
-            "value": "Tarayıcılar",
+            "text": "Браузеры",
+            "value": "browsers",
             "selected": false
           },
           {
-            "text": "Alışveriş",
-            "value": "Alışveriş",
+            "text": "Покупки",
+            "value": "shopping",
             "selected": false
           }
         ]
       },
       {
         "name": "cihaz",
-        "label": "Cihaz",
+        "label": "Устройство",
         "type": "query",
         "datasource": {
           "type": "prometheus",
@@ -580,7 +580,7 @@
         "sort": 1,
         "current": {
           "text": [
-            "All"
+            "Все"
           ],
           "value": [
             "$__all"
@@ -589,5 +589,5 @@
       }
     ]
   },
-  "description": "Cihaz başına kategori (sosyal medya, video vb.) kullanım süresi; router'ın açık bağlantı listesinden."
+  "description": "Время использования по устройствам и категориям (соцсети, видео и т. д.) по списку открытых соединений роутера."
 }

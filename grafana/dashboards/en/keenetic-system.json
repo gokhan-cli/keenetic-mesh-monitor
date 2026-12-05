@@ -1,6 +1,6 @@
 {
   "uid": "keenetic-system",
-  "title": "Keenetic · Sistem ve yazılım",
+  "title": "Keenetic · System and firmware",
   "tags": [
     "keenetic"
   ],
@@ -16,7 +16,7 @@
     {
       "id": 30,
       "type": "row",
-      "title": "Yazılım",
+      "title": "Firmware",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -29,12 +29,12 @@
     {
       "id": 31,
       "type": "table",
-      "title": "Kurulu yazılım ve güncelleme durumu",
+      "title": "Installed firmware and update status",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Her cihazın takip ettiği kanal (Sistem → Güncelleme) ve o kanalda yeni sürüm olup olmadığı. Saatte bir kontrol edilir (FIRMWARE_INTERVAL).",
+      "description": "The channel each device follows (System → Update) and whether a new version is available on it. Checked hourly (FIRMWARE_INTERVAL).",
       "gridPos": {
         "x": 0,
         "y": 1,
@@ -84,12 +84,12 @@
               "Value #B": 5
             },
             "renameByName": {
-              "device": "Cihaz",
-              "channel": "Kanal",
-              "title": "Kurulu",
-              "installed": "Kurulu sürüm",
-              "available": "Kanaldaki son sürüm",
-              "Value #B": "Durum"
+              "device": "Device",
+              "channel": "Channel",
+              "title": "Installed",
+              "installed": "Installed version",
+              "available": "Latest on channel",
+              "Value #B": "Status"
             }
           }
         },
@@ -98,7 +98,7 @@
           "options": {
             "sort": [
               {
-                "field": "Cihaz"
+                "field": "Device"
               }
             ]
           }
@@ -110,7 +110,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Durum"
+              "options": "Status"
             },
             "properties": [
               {
@@ -120,11 +120,11 @@
                     "type": "value",
                     "options": {
                       "1": {
-                        "text": "Güncelleme var",
+                        "text": "Update available",
                         "color": "orange"
                       },
                       "0": {
-                        "text": "Güncel",
+                        "text": "Up to date",
                         "color": "green"
                       }
                     }
@@ -148,12 +148,12 @@
     {
       "id": 32,
       "type": "table",
-      "title": "Kanallardaki son sürümler",
+      "title": "Latest versions per channel",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "LTS / Kararlı / Önizleme / Geliştirici kanallarındaki son sürüm. 'Daha yeni' = cihazda kurulu olandan yeni.",
+      "description": "Latest version on the LTS / Stable / Preview / Developer channels. 'Newer' = newer than the version installed on the device.",
       "gridPos": {
         "x": 12,
         "y": 1,
@@ -187,11 +187,11 @@
               "Value": 4
             },
             "renameByName": {
-              "device": "Cihaz",
-              "channel": "Kanal",
-              "sandbox": "API adı",
-              "version": "Son sürüm",
-              "Value": "Kurulu olana göre"
+              "device": "Device",
+              "channel": "Channel",
+              "sandbox": "API name",
+              "version": "Latest version",
+              "Value": "Compared with installed"
             }
           }
         },
@@ -200,7 +200,7 @@
           "options": {
             "sort": [
               {
-                "field": "Cihaz"
+                "field": "Device"
               }
             ]
           }
@@ -212,7 +212,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Kurulu olana göre"
+              "options": "Compared with installed"
             },
             "properties": [
               {
@@ -222,7 +222,7 @@
                     "type": "value",
                     "options": {
                       "1": {
-                        "text": "Daha yeni",
+                        "text": "Newer",
                         "color": "orange"
                       },
                       "0": {
@@ -250,7 +250,7 @@
     {
       "id": 15,
       "type": "row",
-      "title": "Cihaz sistemi",
+      "title": "Device system",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -312,12 +312,12 @@
           "mode": "multi"
         }
       },
-      "description": "Cihaz başına CPU yükü (router'ın son ~30 sn ortalaması)."
+      "description": "CPU load per device (router's average over the last ~30 s)."
     },
     {
       "id": 17,
       "type": "timeseries",
-      "title": "Bellek",
+      "title": "Memory",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -370,7 +370,7 @@
     {
       "id": 46,
       "type": "table",
-      "title": "Açık kalma süresi",
+      "title": "Uptime",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -401,7 +401,7 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "description": "Cihazın son yeniden başlatmadan beri açık kalma süresi. Yeniden başlayınca Telegram uyarısı gelir.",
+      "description": "Time since the device last restarted. A Telegram alert is sent when it restarts.",
       "transformations": [
         {
           "id": "organize",
@@ -415,8 +415,8 @@
               "text": 1
             },
             "renameByName": {
-              "device": "Cihaz",
-              "text": "Açık kalma süresi"
+              "device": "Device",
+              "text": "Uptime"
             }
           }
         },
@@ -425,7 +425,7 @@
           "options": {
             "sort": [
               {
-                "field": "Cihaz"
+                "field": "Device"
               }
             ]
           }
@@ -435,7 +435,7 @@
     {
       "id": 18,
       "type": "timeseries",
-      "title": "Ethernet port hızları (Mbps, 0=kapalı)",
+      "title": "Ethernet port speeds (Mbps, 0 = down)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -487,7 +487,7 @@
     {
       "id": 61,
       "type": "row",
-      "title": "Servisler",
+      "title": "Services",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -500,12 +500,12 @@
     {
       "id": 62,
       "type": "table",
-      "title": "Servisler ve süreçler (seçili aralıkta çalışanlar)",
+      "title": "Services and processes (running in the selected range)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router'ların süreç listesinden (show processes). Tür: Servis = KeeneticOS'un yönettiği servis; Süreç = servis olmayan arka plan programı (ör. Entware'den tailscaled, cron). Yalnız seçili aralıkta en az bir kez çalışmış olanlar listelenir; kullanılmayan arayüzlerin servisleri görünmez. Durum: Durmuş = ayarlarda açık ama çalışmıyor (uyarı gider); Kapalı = ayarlardan kapatılmış, uyarı üretmez; Beklemede = yalnız gerektiğinde çalışan servis (ör. ARP ping check), şu an çalışmıyor, sorun değil. Yeniden başlama = aralıkta süreç numarasının kaç kez değiştiği. Ayarlarda açık bir servis durursa ya da bir süreç kaybolursa 🔴, yeniden başlarsa 🟠 Telegram uyarısı gelir (VPN, PPPoE ve isteğe bağlı çalışanlar hariç; onların kendi uyarıları var).",
+      "description": "From the routers' process list (show processes). Type: Service = a service managed by KeeneticOS; Process = a background program that is not a service (e.g. tailscaled or cron from Entware). Only those that ran at least once in the selected range are listed; services of unused interfaces do not appear. Status: Stopped = enabled in settings but not running (alert sent); Disabled = turned off in settings, no alert; Standby = a service that runs only when needed (e.g. ARP ping check), not running now, which is fine. Restarts = how many times the process ID changed in the range. A 🔴 Telegram alert is sent if an enabled service stops or a process disappears, 🟠 if it restarts (VPN, PPPoE and on-demand services excluded; they have their own alerts).",
       "gridPos": {
         "x": 0,
         "y": 32,
@@ -564,12 +564,12 @@
               "Value #C": 5
             },
             "renameByName": {
-              "device": "Cihaz",
-              "service": "Servis",
-              "kind": "Tür",
-              "Value #A": "Durum",
-              "Value #B": "Bellek",
-              "Value #C": "Yeniden başlama"
+              "device": "Device",
+              "service": "Service",
+              "kind": "Type",
+              "Value #A": "Status",
+              "Value #B": "Memory",
+              "Value #C": "Restarts"
             }
           }
         },
@@ -578,7 +578,7 @@
           "options": {
             "sort": [
               {
-                "field": "Bellek",
+                "field": "Memory",
                 "desc": true
               }
             ]
@@ -595,7 +595,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -607,7 +607,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Tür"
+              "options": "Type"
             },
             "properties": [
               {
@@ -620,11 +620,11 @@
                   {
                     "type": "value",
                     "options": {
-                      "servis": {
-                        "text": "Servis"
+                      "service": {
+                        "text": "Service"
                       },
-                      "süreç": {
-                        "text": "Süreç"
+                      "process": {
+                        "text": "Process"
                       }
                     }
                   }
@@ -635,7 +635,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Durum"
+              "options": "Status"
             },
             "properties": [
               {
@@ -655,19 +655,19 @@
                     "type": "value",
                     "options": {
                       "1": {
-                        "text": "Çalışıyor",
+                        "text": "Running",
                         "color": "green"
                       },
                       "0": {
-                        "text": "Durmuş",
+                        "text": "Stopped",
                         "color": "red"
                       },
                       "2": {
-                        "text": "Beklemede",
+                        "text": "Standby",
                         "color": "text"
                       },
                       "3": {
-                        "text": "Kapalı",
+                        "text": "Disabled",
                         "color": "text"
                       }
                     }
@@ -679,7 +679,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Bellek"
+              "options": "Memory"
             },
             "properties": [
               {
@@ -699,7 +699,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Yeniden başlama"
+              "options": "Restarts"
             },
             "properties": [
               {
@@ -740,12 +740,12 @@
     {
       "id": 63,
       "type": "timeseries",
-      "title": "Bellek kullanımı (en yüksek 8)",
+      "title": "Memory use (top 8)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Süreç başına bellek (RSS). Sürekli artan bir çizgi bellek sızıntısına işaret eder. Ana router'da en çok bellek kullananlar genelde tailscaled, Trafik İzleme (Ntce::Manager) ve ndm'dir.",
+      "description": "Memory per process (RSS). A line that keeps rising suggests a memory leak. On the main router the biggest users are usually tailscaled, Application Traffic Analyser (Ntce::Manager) and ndm.",
       "gridPos": {
         "x": 14,
         "y": 32,
@@ -795,12 +795,12 @@
     {
       "id": 64,
       "type": "table",
-      "title": "Ethernet portları (anlık)",
+      "title": "Ethernet ports (current)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Controller ve mesh üyelerinin Ethernet portları. \"(İSS)\" internet portu. 100 Mbps görünen bir port kablo ya da karşı cihaz sınırı olabilir (bazı akıllı ev cihazları en fazla 100 Mbps destekler).",
+      "description": "Ethernet ports of the controller and mesh members. \"(ISP)\" marks the internet port. A port showing 100 Mbps may be limited by the cable or the device on the other end (some smart home devices support at most 100 Mbps).",
       "gridPos": {
         "x": 14,
         "y": 17,
@@ -847,10 +847,10 @@
               "Value #B": 3
             },
             "renameByName": {
-              "name": "Cihaz",
+              "name": "Device",
               "port": "Port",
-              "Value #A": "Durum",
-              "Value #B": "Hız"
+              "Value #A": "Status",
+              "Value #B": "Speed"
             }
           }
         },
@@ -859,7 +859,7 @@
           "options": {
             "sort": [
               {
-                "field": "Cihaz"
+                "field": "Device"
               }
             ]
           }
@@ -875,7 +875,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Durum"
+              "options": "Status"
             },
             "properties": [
               {
@@ -885,11 +885,11 @@
                     "type": "value",
                     "options": {
                       "1": {
-                        "text": "Bağlı",
+                        "text": "Connected",
                         "color": "green"
                       },
                       "0": {
-                        "text": "Boş",
+                        "text": "Empty",
                         "color": "text"
                       }
                     }
@@ -911,7 +911,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Hız"
+              "options": "Speed"
             },
             "properties": [
               {
@@ -956,7 +956,7 @@
     {
       "id": 65,
       "type": "row",
-      "title": "Yazılım hata adayları",
+      "title": "Firmware bug candidates",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -969,12 +969,12 @@
     {
       "id": 66,
       "type": "table",
-      "title": "Sürüm karşılaştırması (seçili aralıkta)",
+      "title": "Version comparison (selected range)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router günlüğündeki hata ve uyarı satırları, değişken kısımlar (IP, MAC, sayı) maskelenip imzaya indirilerek yazılım sürümü başına sayılır. Saatte = o sürümde çalışılan saat başına satır, sürümleri karşılaştırmak için. Karşılaştırma için aralığı iki sürümü de kapsayacak kadar geniş seçin. Kaynak: eklenti = Entware betikleri, yazılım hatası sayılmaz; açılış = cihaz açıldıktan sonraki ilk 5 dakika, çoğu olağan açılış mesajıdır ve uyarı üretmez. Saldırı istekleri, backtrace kareleri ve exporter'ın kendi denemeleri sayılmaz.",
+      "description": "Error and warning lines from the router log, with variable parts (IP, MAC, numbers) masked into a signature and counted per firmware version. Per hour = lines per hour of running that version, to compare versions. Choose a range wide enough to cover both versions. Source: add-on = Entware scripts, not counted as firmware bugs; boot = first 5 minutes after the device starts, mostly normal boot messages that raise no alert. Attack requests, backtrace frames and the exporter's own attempts are not counted.",
       "gridPos": {
         "x": 0,
         "y": 43,
@@ -1024,13 +1024,13 @@
               "Value #B": 6
             },
             "renameByName": {
-              "device": "Cihaz",
-              "version": "Sürüm",
-              "level": "Düzey",
-              "origin": "Kaynak",
-              "signature": "İmza",
-              "Value #A": "Satır",
-              "Value #B": "Saatte"
+              "device": "Device",
+              "version": "Version",
+              "level": "Level",
+              "origin": "Source",
+              "signature": "Signature",
+              "Value #A": "Lines",
+              "Value #B": "Per hour"
             }
           }
         },
@@ -1040,7 +1040,7 @@
             "fields": {},
             "sort": [
               {
-                "field": "Satır",
+                "field": "Lines",
                 "desc": true
               }
             ]
@@ -1058,7 +1058,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Satır"
+              "options": "Lines"
             },
             "properties": [
               {
@@ -1074,7 +1074,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Saatte"
+              "options": "Per hour"
             },
             "properties": [
               {
@@ -1090,7 +1090,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -1102,7 +1102,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Sürüm"
+              "options": "Version"
             },
             "properties": [
               {
@@ -1114,24 +1114,67 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Düzey"
+              "options": "Level"
             },
             "properties": [
               {
                 "id": "custom.width",
                 "value": 70
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "error": {
+                        "text": "Error",
+                        "color": "red"
+                      },
+                      "warning": {
+                        "text": "Warning",
+                        "color": "orange"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Kaynak"
+              "options": "Source"
             },
             "properties": [
               {
                 "id": "custom.width",
                 "value": 80
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "system": {
+                        "text": "System"
+                      },
+                      "boot": {
+                        "text": "Boot"
+                      },
+                      "addon": {
+                        "text": "Add-on"
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }
@@ -1145,12 +1188,12 @@
     {
       "id": 67,
       "type": "timeseries",
-      "title": "Sistem kaynaklı hata ve uyarılar (saatlik)",
+      "title": "System errors and warnings (hourly)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Eklenti (Entware) kaynaklılar ve açılışın ilk 5 dakikası hariç. Sıçrama hangi imzadan geliyorsa yukarıdaki tablodan bakın.",
+      "description": "Add-on (Entware) lines and the first 5 minutes after boot excluded. Check the table above to see which signature a spike comes from.",
       "gridPos": {
         "x": 0,
         "y": 53,
@@ -1164,8 +1207,17 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (device, level) (increase(keenetic_log_issue_lines_total{origin=\"sistem\"}[1h]))",
-          "legendFormat": "{{device}} · {{level}}"
+          "expr": "sum by (device) (increase(keenetic_log_issue_lines_total{origin=\"system\", level=\"error\"}[1h]))",
+          "legendFormat": "{{device}} · error"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (device) (increase(keenetic_log_issue_lines_total{origin=\"system\", level=\"warning\"}[1h]))",
+          "legendFormat": "{{device}} · warning"
         }
       ],
       "fieldConfig": {
@@ -1195,12 +1247,12 @@
     {
       "id": 68,
       "type": "table",
-      "title": "İmzaların son görülmesi",
+      "title": "Signatures last seen",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
-      "description": "Router'ın tuttuğu geçmişten okunan imzalar da burada görünür; sayaç ise yalnız exporter çalışırken gelen satırları sayar.",
+      "description": "Signatures read from the history the router keeps also appear here; the counter, however, only counts lines that arrive while the exporter runs.",
       "gridPos": {
         "x": 12,
         "y": 53,
@@ -1235,12 +1287,12 @@
               "signature": 4
             },
             "renameByName": {
-              "device": "Cihaz",
-              "version": "Sürüm",
-              "level": "Düzey",
-              "origin": "Kaynak",
-              "signature": "İmza",
-              "Value": "Son görülme"
+              "device": "Device",
+              "version": "Version",
+              "level": "Level",
+              "origin": "Source",
+              "signature": "Signature",
+              "Value": "Last seen"
             }
           }
         },
@@ -1250,7 +1302,7 @@
             "fields": {},
             "sort": [
               {
-                "field": "Son görülme",
+                "field": "Last seen",
                 "desc": true
               }
             ]
@@ -1268,7 +1320,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Son görülme"
+              "options": "Last seen"
             },
             "properties": [
               {
@@ -1284,7 +1336,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cihaz"
+              "options": "Device"
             },
             "properties": [
               {
@@ -1296,24 +1348,67 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Düzey"
+              "options": "Level"
             },
             "properties": [
               {
                 "id": "custom.width",
                 "value": 70
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "error": {
+                        "text": "Error",
+                        "color": "red"
+                      },
+                      "warning": {
+                        "text": "Warning",
+                        "color": "orange"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Kaynak"
+              "options": "Source"
             },
             "properties": [
               {
                 "id": "custom.width",
                 "value": 80
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "system": {
+                        "text": "System"
+                      },
+                      "boot": {
+                        "text": "Boot"
+                      },
+                      "addon": {
+                        "text": "Add-on"
+                      }
+                    }
+                  }
+                ]
               }
             ]
           }
@@ -1327,7 +1422,7 @@
   ],
   "links": [
     {
-      "title": "Panolar",
+      "title": "Dashboards",
       "type": "dashboards",
       "tags": [
         "keenetic"

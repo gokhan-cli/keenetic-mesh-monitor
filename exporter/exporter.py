@@ -36,6 +36,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 import requests
+
+from i18n import t, app_group, group_id, duration, minutes
 from argon2.low_level import Type as Argon2Type, hash_secret_raw
 from prometheus_client import REGISTRY, start_http_server
 from prometheus_client.core import CounterMetricFamily, GaugeMetricFamily
@@ -77,20 +79,6 @@ SERVICE_INTERVAL = int(os.environ.get("SERVICE_INTERVAL", "60"))
 # Uygulama bazında trafik (show ntce summary/chart) okuma aralığı (sn, 0 = kapalı). Router
 # 3 sn'lik dilimleri son 3 dakika için tutar; aralık 180'den küçük olmalı
 APP_INTERVAL = min(int(os.environ.get("APP_INTERVAL", "60")), 150)
-APP_GROUPS = {
-    "Uncategorized": "Sınıflandırılmamış", "Encrypted": "Şifreli", "Cloud and CDN Services": "Bulut ve CDN",
-    "Artificial Intelligence": "Yapay zekâ", "Advertisement and Analytic Services": "Reklam ve analiz",
-    "Network Management": "Ağ yönetimi", "Organizers": "Düzenleyiciler", "Mail": "E-posta",
-    "Development Tools and Services": "Geliştirme araçları", "M2M and IoT": "Akıllı cihazlar (IoT)",
-    "Tunnel": "Tünel / VPN", "Messaging": "Mesajlaşma", "Social Networking": "Sosyal ağ",
-    "Video Streaming": "Video yayını", "Audio Streaming": "Müzik ve ses", "Gaming": "Oyun",
-    "Web Browsing": "Web", "File Transfer": "Dosya aktarımı", "Software Updates": "Yazılım güncellemeleri",
-    "VoIP": "Sesli/görüntülü arama", "Remote Access": "Uzaktan erişim", "Shopping": "Alışveriş",
-    "News": "Haber", "Peer to Peer": "P2P", "Search Engines": "Arama motorları",
-    "Social": "Sosyal", "App-Stores and OS Updates": "Uygulama mağazaları ve güncellemeler",
-    "Business": "İş uygulamaları", "Enterprise Services": "Kurumsal servisler", "Voice over IP": "İnternet telefonu",
-    "Streaming": "Video ve yayın", "Audio Entertainment": "Müzik ve ses", "Browsers": "Tarayıcılar", "Filetransfer": "Dosya aktarımı",
-}
 # Cihaz başına kategori kullanım süresi (show ntce hosts) okuma aralığı (sn, 0 = kapalı)
 USAGE_INTERVAL = int(os.environ.get("USAGE_INTERVAL", "60"))
 # Bir kategorinin o dakika "kullanılıyor" sayılması için gereken trafik (bayt/dk);
@@ -109,7 +97,7 @@ LOG_MAX_IPS = 200
 # Yazılım hatası adayları: günlükteki hata/uyarı satırları değişken kısımları maskelenip imzaya
 # indirilir ve sürüm başına sayılır. Saldırı istekleri, backtrace kareleri ve exporter'ın kendi
 # denemeleri hariç. Etiket sayısı sınırlı kalsın diye en eski imzalar düşürülür.
-LOG_ISSUE_LEVELS = {"E": "hata", "C": "hata", "W": "uyarı"}
+LOG_ISSUE_LEVELS = {"E": "error", "C": "error", "W": "warning"}
 LOG_ISSUE_SKIP = re.compile(r":\s{2,}|Scgi::Handler::GetIndex|lockout-policy|last message repeated")
 LOG_ISSUE_MASKS = [
     (re.compile(r"\[[^\]]*\bfrom\b[^\]]*\]"), "[..]"),  # oturum bilgisi (kullanıcı, adres)
@@ -138,8 +126,10 @@ REACH_TARGETS = os.environ.get("REACH_TARGETS", ",".join([
     "Superonline=tcp:www.superonline.net:443", "Superonline=tcp:www.turkcell.com.tr:443",
     "Vodafone=tcp:www.vodafone.com.tr:443", "Vodafone=tcp:www.vodafone.net.tr:443",
     "Türksat=tcp:www.turksat.com.tr:443", "Türksat=tcp:www.turkiye.gov.tr:443",
-    "Yurt dışı=tcp:1.1.1.1:443", "Yurt dışı=tcp:8.8.8.8:443", "Yurt dışı=tcp:9.9.9.9:443",
-]))
+    "{intl}=tcp:1.1.1.1:443", "{intl}=tcp:8.8.8.8:443", "{intl}=tcp:9.9.9.9:443",
+]) if os.environ.get("KEENETIC_LANG", "en").strip().lower() == "tr" else ",".join([
+    "{intl}=tcp:1.1.1.1:443", "{intl}=tcp:8.8.8.8:443", "{intl}=tcp:9.9.9.9:443",
+])).replace("{intl}", t("international"))
 REACH_INTERVAL = int(os.environ.get("REACH_INTERVAL", "30"))
 REACH_FAILS = 2
 REACH_TIMEOUT = 3.0
@@ -147,7 +137,7 @@ REACH_HOPS = 20
 REACH_HISTORY = 30  # metrikte tutulan son kesinti sayısı
 
 # Taramada controller'ın görünen adı (extender'lar mesh'teki adlarıyla görünür)
-CONTROLLER_NAME = os.environ.get("CONTROLLER_NAME", "Ana router")
+CONTROLLER_NAME = os.environ.get("CONTROLLER_NAME") or t("controller_name")
 # Başarısız girişten sonra yeniden deneme süresi (sn)
 AUTH_BACKOFF = int(os.environ.get("KEENETIC_AUTH_BACKOFF", "900"))
 
@@ -200,22 +190,22 @@ class KeeneticClient:
         # Başarısız girişten sonra bekle: Keenetic art arda hatalı girişte IP'yi kilitler
         wait = self.auth_blocked_until - time.time()
         if wait > 0:
-            raise RuntimeError(f"önceki giriş başarısızdı, {int(wait)} sn sonra tekrar denenecek")
+            raise RuntimeError(f"previous login failed, retrying in {int(wait)} s")
         r = self.s.get(f"{self.host}/auth", timeout=TIMEOUT)
         if r.status_code == 200:
             return
         if r.status_code != 401:
-            raise RuntimeError(f"auth: beklenmeyen durum {r.status_code}")
+            raise RuntimeError(f"auth: unexpected status {r.status_code}")
         # Yeni firmware'ler x-ndw4 sunar; bu firmware'de oluşturulan kullanıcılar
         # yalnızca ndw4 ile girebilir (web arayüzü de önce ndw4'ü dener)
         if "x-ndw4-interactive" in r.headers.get("WWW-Authenticate", ""):
             try:
                 self._auth_ndw4()
                 self.auth_blocked_until = 0
-                log.info("RCI oturumu açıldı (ndw4): %s", self.host)
+                log.info("RCI session opened (ndw4): %s", self.host)
                 return
             except Exception as e:
-                log.warning("ndw4 girişi başarısız, ndw2 deneniyor: %s", e)
+                log.warning("ndw4 login failed, trying ndw2: %s", e)
                 r = self.s.get(f"{self.host}/auth", timeout=TIMEOUT)
                 if r.status_code == 200:
                     return
@@ -228,10 +218,10 @@ class KeeneticClient:
                         timeout=TIMEOUT)
         if r.status_code != 200:
             self.auth_blocked_until = time.time() + AUTH_BACKOFF
-            raise RuntimeError(f"auth başarısız: {r.status_code} "
-                               f"(kullanıcı/şifre/yetki kontrol edin; {AUTH_BACKOFF} sn beklenecek)")
+            raise RuntimeError(f"auth failed: {r.status_code} "
+                               f"(check user/password/permissions; waiting {AUTH_BACKOFF} s)")
         self.auth_blocked_until = 0
-        log.info("RCI oturumu açıldı: %s", self.host)
+        log.info("RCI session opened: %s", self.host)
 
     def _auth_ndw4(self):
         """x-ndw4-interactive: Argon2id + HMAC-SHA3-512, SCRAM benzeri 3 aşama."""
@@ -246,7 +236,7 @@ class KeeneticClient:
         url = f"{self.host}/auth"
         cnonce = base64.b64encode(os.urandom(16)).decode()
         d = ndm_data(self.s.post(url, json={"login": self.login, "nonce": cnonce},
-                                 timeout=TIMEOUT), "aşama 1")
+                                 timeout=TIMEOUT), "step 1")
         salt, snonce, it, mem = d["salt"], d["nonce"], int(d["iter"]), int(d["memcost"])
         key = hash_secret_raw(self.password.encode(), base64.b64decode(salt), time_cost=it,
                               memory_cost=mem, parallelism=1, hash_len=64, type=Argon2Type.ID)
@@ -260,17 +250,17 @@ class KeeneticClient:
 
         d = ndm_data(self.s.post(url, json={"login": self.login, "nonce": snonce,
                                             "proof": base64.b64encode(proof).decode()},
-                                 timeout=TIMEOUT), "aşama 2")
+                                 timeout=TIMEOUT), "step 2")
         sig = d["signature"]
         if not hmac.compare_digest(hmac512(server_key, auth_msg), base64.b64decode(sig)):
-            raise RuntimeError("ndw4: sunucu imzası doğrulanamadı (şifre yanlış)")
+            raise RuntimeError("ndw4: server signature mismatch (wrong password)")
         sig_proof = bytes(a ^ b for a, b in zip(
             client_key, hmac512(stored_key, f"{auth_msg};signature4={sig}")))
         r = self.s.post(url, json={"login": self.login, "nonce": snonce,
                                    "signature-proof": base64.b64encode(sig_proof).decode()},
                         timeout=TIMEOUT)
         if r.status_code != 200:
-            raise RuntimeError(f"ndw4 aşama 3: durum {r.status_code}")
+            raise RuntimeError(f"ndw4 step 3: status {r.status_code}")
 
     def run_continued(self, path, data=None, limit=90):
         """Uzun süren komutlar (ör. components list) önce {"continued": true} döner;
@@ -286,7 +276,7 @@ class KeeneticClient:
         t0 = time.time()
         while isinstance(d, dict) and d.get("continued"):
             if time.time() - t0 > limit:
-                raise RuntimeError(f"{path}: {limit} sn içinde tamamlanmadı")
+                raise RuntimeError(f"{path}: not completed within {limit} s")
             time.sleep(1)  # beklerken kilit diğer thread'lere açık
             with self.lock:
                 r = self.s.get(url, timeout=TIMEOUT)
@@ -350,7 +340,8 @@ def as_list(data, key):
 
 
 # Web arayüzündeki kanal adları (API'de sandbox adı: lts-4.3, stable, preview, draft)
-CHANNEL_TITLES = {"lts": "LTS", "stable": "Kararlı", "preview": "Önizleme", "draft": "Geliştirici"}
+CHANNEL_TITLES = {"lts": "LTS", "stable": t("channel_stable"), "preview": t("channel_preview"),
+                  "draft": t("channel_draft")}
 
 
 def channel_title(sandbox):
@@ -360,21 +351,6 @@ def channel_title(sandbox):
 def version_key(v):
     """'5.02.B.0.0-0' gibi sürümleri karşılaştırılabilir yapar (A alfa < B beta < C kararlı)."""
     return tuple(int(p) if p.isdigit() else ord(p) - 1000 for p in re.findall(r"\d+|[A-Z]", str(v)))
-
-
-def tr_duration(seconds):
-    """Süreyi Türkçe yazar: "1 gün 17 saat", "14 saat 20 dk", "35 dk".
-    Grafana'nın süre birimleri yalnız İngilizce. Metin etiket olarak verildiği için
-    her değişiklik yeni bir seri açar; bu yüzden 1 saati geçince 5 dk'lık adımlarla
-    (aşağı yuvarlanır), 1 günü geçince saatlik değişir."""
-    m = int(seconds) // 60
-    d, h = divmod(m // 60, 24)
-    if d:
-        return f"{d} gün {h} saat" if h else f"{d} gün"
-    if h:
-        m5 = m % 60 // 5 * 5
-        return f"{h} saat {m5} dk" if m5 else f"{h} saat"
-    return f"{m} dk" if m else "1 dk'dan az"
 
 
 def num(v):
@@ -407,7 +383,7 @@ class MeshCollector:
         try:
             self.hosts = as_list(self.c.get("show/ip/hotspot"), "host")
         except Exception as e:  # isim eşlemesi opsiyonel
-            log.debug("hotspot okunamadı: %s", e)
+            log.debug("hotspot read failed: %s", e)
             self.hosts = []
         return {h.get("mac", "").lower(): (AUTO_NAME_SUFFIX.sub("", h.get("name") or "")
                                            or h.get("hostname") or "")
@@ -418,8 +394,8 @@ class MeshCollector:
         arası yerel trafik dahil değil. Sayaçlar router açıldığından beri birikir,
         cihaz bağlanıp kopunca sıfırlanmaz."""
         L = ["mac", "name"]
-        rx = CounterMetricFamily("keenetic_client_receive_bytes", "Cihazın router üzerinden aldığı (indirdiği) bayt", labels=L)
-        tx = CounterMetricFamily("keenetic_client_transmit_bytes", "Cihazın router üzerinden gönderdiği (yüklediği) bayt", labels=L)
+        rx = CounterMetricFamily("keenetic_client_receive_bytes", "Bytes the device received (downloaded) through the router", labels=L)
+        tx = CounterMetricFamily("keenetic_client_transmit_bytes", "Bytes the device sent (uploaded) through the router", labels=L)
         for h in self.hosts:
             mac = h.get("mac", "").lower()
             r, t = num(h.get("rxbytes")), num(h.get("txbytes"))
@@ -432,14 +408,14 @@ class MeshCollector:
         yield tx
 
     def collect(self):
-        up = GaugeMetricFamily("keenetic_up", "RCI erişimi başarılı mı (1/0)")
-        dur = GaugeMetricFamily("keenetic_scrape_duration_seconds", "Toplama süresi")
+        up = GaugeMetricFamily("keenetic_up", "RCI access succeeded (1/0)")
+        dur = GaugeMetricFamily("keenetic_scrape_duration_seconds", "Collection duration")
         t0 = time.time()
         try:
             members = as_list(self.c.get("show/mws/member"), "member")
             names = self._hostnames()
         except Exception as e:
-            log.error("toplama hatası: %s", e)
+            log.error("collection error: %s", e)
             up.add_metric([], 0)
             yield up
             return
@@ -476,29 +452,29 @@ class MeshCollector:
     # ---------- mesh üyeleri ----------
     def _members(self, members, names):
         L = ["mac", "name"]
-        info = GaugeMetricFamily("keenetic_mesh_member_info", "Mesh üyesi bilgisi",
+        info = GaugeMetricFamily("keenetic_mesh_member_info", "Mesh member info",
                                  labels=L + ["model", "ip", "firmware", "uplink", "mode", "security"])
         m = {k: GaugeMetricFamily(f"keenetic_mesh_{k}", h, labels=L) for k, h in {
-            "member_cpu_load": "Extender CPU yükü (%)",
-            "member_memory_used_kb": "Extender bellek kullanımı (kB)",
+            "member_cpu_load": "Extender CPU load (%)",
+            "member_memory_used_kb": "Extender memory used (kB)",
             "member_memory_total_kb": "Extender toplam bellek (kB)",
-            "member_uptime_seconds": "Extender çalışma süresi",
-            "member_associations": "Extender'a bağlı istemci sayısı",
+            "member_uptime_seconds": "Extender uptime",
+            "member_associations": "Clients associated with the extender",
             "backhaul_wireless": "Backhaul kablosuz mu (1) kablolu mu (0)",
-            "backhaul_txrate_mbps": "Backhaul fiziksel bağlantı hızı (Mbps)",
-            "backhaul_rssi_dbm": "Backhaul sinyal gücü (dBm)",
+            "backhaul_txrate_mbps": "Backhaul PHY rate (Mbps)",
+            "backhaul_rssi_dbm": "Backhaul signal strength (dBm)",
             "backhaul_mcs": "Backhaul MCS indeksi",
-            "backhaul_spatial_streams": "Backhaul uzamsal akış sayısı",
-            "backhaul_channel_width_mhz": "Backhaul kanal genişliği (MHz)",
+            "backhaul_spatial_streams": "Backhaul spatial streams",
+            "backhaul_channel_width_mhz": "Backhaul channel width (MHz)",
             "backhaul_guard_interval_ns": "Backhaul guard interval (ns)",
-            "backhaul_uptime_seconds": "Backhaul bağlantı süresi",
+            "backhaul_uptime_seconds": "Backhaul link uptime",
             "backhaul_cost": "Backhaul STP yol maliyeti",
         }.items()}
-        port_up = GaugeMetricFamily("keenetic_mesh_port_link_up", "Ethernet port bağlantısı, controller ve mesh üyeleri (1/0)",
+        port_up = GaugeMetricFamily("keenetic_mesh_port_link_up", "Ethernet port link, controller and mesh members (1/0)",
                                     labels=L + ["port"])
-        port_speed = GaugeMetricFamily("keenetic_mesh_port_speed_mbps", "Ethernet port hızı, controller ve mesh üyeleri (Mbps)",
+        port_speed = GaugeMetricFamily("keenetic_mesh_port_speed_mbps", "Ethernet port speed, controller and mesh members (Mbps)",
                                        labels=L + ["port"])
-        inet = GaugeMetricFamily("keenetic_mesh_member_internet_available", "Extender internete erişebiliyor mu",
+        inet = GaugeMetricFamily("keenetic_mesh_member_internet_available", "Extender has internet access",
                                  labels=L)
 
         for mem in members:
@@ -556,13 +532,13 @@ class MeshCollector:
                     continue
                 label = str(p.get("label", "?"))
                 if any(isinstance(r, dict) and r.get("role") == "inet" for r in p.get("role") or []):
-                    label += " (İSS)"
+                    label += t("isp_suffix")
                 is_up = p.get("link") == "up"
                 port_up.add_metric([cmac, CONTROLLER_NAME, label], 1 if is_up else 0)
                 if is_up and num(p.get("speed")) is not None:
                     port_speed.add_metric([cmac, CONTROLLER_NAME, label], num(p["speed"]))
         except Exception as e:  # opsiyonel veri
-            log.warning("controller portları okunamadı: %s", e)
+            log.warning("controller ports read failed: %s", e)
 
         yield info
         yield from m.values()
@@ -574,12 +550,12 @@ class MeshCollector:
     def _clients(self, names):
         L = ["device", "mac", "name", "ap", "mode"]
         m = {k: GaugeMetricFamily(f"keenetic_wifi_client_{k}", h, labels=L) for k, h in {
-            "txrate_mbps": "İstemci bağlantı hızı (Mbps)",
-            "rssi_dbm": "İstemci sinyal gücü (dBm)",
-            "mcs": "İstemci MCS",
-            "spatial_streams": "İstemci akış sayısı",
-            "channel_width_mhz": "İstemci kanal genişliği (MHz)",
-            "uptime_seconds": "İstemci bağlantı süresi",
+            "txrate_mbps": "Client link rate (Mbps)",
+            "rssi_dbm": "Client signal strength (dBm)",
+            "mcs": "Client MCS",
+            "spatial_streams": "Client spatial streams",
+            "channel_width_mhz": "Client channel width (MHz)",
+            "uptime_seconds": "Client connection time",
         }.items()}
         # Kapanan/çıkarılan bir node'un istemcileri asılı kalmasın
         fresh = time.time() - 3 * CLIENTS_INTERVAL
@@ -604,14 +580,14 @@ class MeshCollector:
     # ---------- çevredeki Wi-Fi ağları (site survey) ----------
     def _neighbors(self):
         L = ["scanner", "band", "bssid", "ssid", "channel", "bandwidth", "encryption", "standard", "mesh"]
-        rssi = GaugeMetricFamily("keenetic_wifi_neighbor_rssi_dbm", "Çevredeki ağın sinyal gücü (dBm)",
+        rssi = GaugeMetricFamily("keenetic_wifi_neighbor_rssi_dbm", "Neighbor network signal strength (dBm)",
                                  labels=L)
-        quality = GaugeMetricFamily("keenetic_wifi_neighbor_quality", "Çevredeki ağın sinyal kalitesi (%)",
+        quality = GaugeMetricFamily("keenetic_wifi_neighbor_quality", "Neighbor network signal quality (%)",
                                     labels=L)
         # Kanal değer olarak da verilir: komşunun kanal değiştirmesi grafikte izlenebilsin
-        channel = GaugeMetricFamily("keenetic_wifi_neighbor_channel", "Çevredeki ağın kullandığı kanal",
+        channel = GaugeMetricFamily("keenetic_wifi_neighbor_channel", "Channel used by the neighbor network",
                                     labels=["scanner", "band", "bssid", "ssid"])
-        age = GaugeMetricFamily("keenetic_wifi_neighbor_survey_age_seconds", "Son taramadan bu yana geçen süre",
+        age = GaugeMetricFamily("keenetic_wifi_neighbor_survey_age_seconds", "Time since the last scan",
                                 labels=["scanner"])
         seen = set()
         for scanner, (cells, at) in self.survey.snapshot().items():
@@ -626,14 +602,14 @@ class MeshCollector:
     def _radios(self):
         L = ["device", "interface", "band"]
         m = {k: GaugeMetricFamily(f"keenetic_radio_{k}", h, labels=L) for k, h in {
-            "up": "Radyo açık ve çalışıyor (1/0)",
-            "channel": "Kullanılan kanal",
-            "channel_width_mhz": "Gerçek kanal genişliği (MHz)",
-            "channel_width_configured_mhz": "Ayarlanan kanal genişliği (MHz)",
-            "bitrate_mbps": "Radyonun bildirdiği azami bit hızı (Mbps)",
-            "temperature_celsius": "Radyo sıcaklığı (°C)",
-            "dfs_cac": "DFS CAC değeri (router'ın ham değeri)",
-            "dfs_nop": "DFS non-occupancy değeri (router'ın ham değeri, >0 = radar etkisi)",
+            "up": "Radio enabled and running (1/0)",
+            "channel": "Channel in use",
+            "channel_width_mhz": "Actual channel width (MHz)",
+            "channel_width_configured_mhz": "Configured channel width (MHz)",
+            "bitrate_mbps": "Maximum bit rate reported by the radio (Mbps)",
+            "temperature_celsius": "Radio temperature (°C)",
+            "dfs_cac": "DFS CAC value (raw router value)",
+            "dfs_nop": "DFS non-occupancy value (raw router value, >0 = radar effect)",
         }.items()}
         for device, (radios, _) in self.radio.snapshot().items():
             for r in radios:
@@ -661,23 +637,23 @@ class MeshCollector:
     def _security(self):
         L = ["device", "protocol"]
         lock = {k: GaugeMetricFamily(f"keenetic_lockout_{k}", h, labels=L) for k, h in {
-            "enabled": "Giriş koruması açık mı (1/0)",
-            "current_blocked": "Şu anda engellenen IP sayısı",
-            "current_quarantine": "Hatalı giriş nedeniyle takip edilen IP sayısı",
-            "blocked_last_hour": "Son 1 saatte engellenen IP sayısı",
-            "blocked_total": "Router açıldığından beri engellenen IP sayısı",
-            "threshold": "Engelleme için başarısız deneme eşiği",
-            "duration_minutes": "Kilitleme süresi (dk)",
-            "observation_window_minutes": "Başarısız denemelerin sayıldığı aralık (dk)",
+            "enabled": "Login protection enabled (1/0)",
+            "current_blocked": "IPs currently blocked",
+            "current_quarantine": "IPs being watched after failed logins",
+            "blocked_last_hour": "IPs blocked in the last hour",
+            "blocked_total": "IPs blocked since the router started",
+            "threshold": "Failed attempts before blocking",
+            "duration_minutes": "Lockout duration (min)",
+            "observation_window_minutes": "Window in which failed attempts are counted (min)",
         }.items()}
         ct = {k: GaugeMetricFamily(f"keenetic_conntrack_{k}", h, labels=["device"]) for k, h in {
-            "lockout_enabled": "Bağlantı taşması (DoS) koruması açık mı (1/0)",
-            "lockout_active": "DoS koruması şu anda devrede mi (1/0)",
-            "lockout_time_left_seconds": "DoS korumasının kalan süresi (sn)",
-            "lockout_threshold_percent": "Genel bağlantılar için koruma eşiği (%)",
-            "max": "Bağlantı tablosu kapasitesi",
+            "lockout_enabled": "Connection flood (DoS) protection enabled (1/0)",
+            "lockout_active": "DoS protection currently active (1/0)",
+            "lockout_time_left_seconds": "DoS protection time left (s)",
+            "lockout_threshold_percent": "Protection threshold for public connections (%)",
+            "max": "Connection table capacity",
         }.items()}
-        conns = GaugeMetricFamily("keenetic_conntrack_connections", "Bağlantı sayısı (scope: public = internetten, private = yerel ağdan)",
+        conns = GaugeMetricFamily("keenetic_conntrack_connections", "Connection count (scope: public = from the internet, private = from the local network)",
                                   labels=["device", "scope"])
         now = time.time()
         for device, (sec, at) in self.security.snapshot().items():
@@ -727,15 +703,15 @@ class MeshCollector:
             ifs = self.c.get("show/interface")
             pings = as_list(self.c.get("show/ping-check"), "pingcheck")
         except Exception as e:  # opsiyonel veri; mesh metrikleri etkilenmesin
-            log.warning("internet durumu okunamadı: %s", e)
+            log.warning("internet status read failed: %s", e)
             return
         # "interface X rename Y" yalnız görünen adı (interface-name) değiştirir, kimlik aynı kalır
         def label(name):
             return (ifs.get(name) or {}).get("interface-name") or name if isinstance(ifs.get(name), dict) else name
 
-        inet = GaugeMetricFamily("keenetic_internet_up", "Router'a göre internet erişimi var mı (1/0)")
+        inet = GaugeMetricFamily("keenetic_internet_up", "Internet access according to the router (1/0)")
         inet.add_metric([], 1 if st.get("internet") else 0)
-        chk = GaugeMetricFamily("keenetic_internet_check", "Router'ın internet kontrolleri (1/0)", labels=["check"])
+        chk = GaugeMetricFamily("keenetic_internet_check", "Router's internet checks (1/0)", labels=["check"])
         for check, key in [("gateway", "gateway-accessible"), ("dns", "dns-accessible"),
                            ("captive", "captive-accessible")]:
             if key in st:
@@ -743,9 +719,9 @@ class MeshCollector:
         yield inet
         yield chk
 
-        ping = GaugeMetricFamily("keenetic_pingcheck_pass", "Ping kontrolü başarılı mı (1/0)",
+        ping = GaugeMetricFamily("keenetic_pingcheck_pass", "Ping check succeeded (1/0)",
                                  labels=["profile", "interface"])
-        pfail = GaugeMetricFamily("keenetic_pingcheck_failures", "Ping kontrolündeki ardışık başarısızlık",
+        pfail = GaugeMetricFamily("keenetic_pingcheck_failures", "Consecutive ping check failures",
                                   labels=["profile", "interface"])
         for prof in pings:
             for name, d in (prof.get("interface") or {}).items():
@@ -760,15 +736,15 @@ class MeshCollector:
         wan = (st.get("gateway") or {}).get("interface") or next(
             (k for k, v in ifs.items() if isinstance(v, dict) and v.get("defaultgw")), None)
         wl = ["interface"]
-        winfo = GaugeMetricFamily("keenetic_wan_info", "İnternete çıkan arayüz", labels=wl + ["description", "type", "via"])
-        wup = GaugeMetricFamily("keenetic_wan_up", "WAN bağlı mı (1/0)", labels=wl)
-        wtime = GaugeMetricFamily("keenetic_wan_uptime_seconds", "WAN bağlantısının süresi (PPPoE'de oturum süresi)", labels=wl)
-        wtext = GaugeMetricFamily("keenetic_wan_uptime_text", "WAN bağlantı süresi, Türkçe metin (text etiketi)",
+        winfo = GaugeMetricFamily("keenetic_wan_info", "Interface used for the internet", labels=wl + ["description", "type", "via"])
+        wup = GaugeMetricFamily("keenetic_wan_up", "WAN connected (1/0)", labels=wl)
+        wtime = GaugeMetricFamily("keenetic_wan_uptime_seconds", "WAN connection time (session time on PPPoE)", labels=wl)
+        wtext = GaugeMetricFamily("keenetic_wan_uptime_text", "WAN connection time as text in KEENETIC_LANG (text label)",
                                   labels=wl + ["text"])
         cnt = {k: CounterMetricFamily(f"keenetic_wan_{k}", h, labels=wl) for k, h in {
-            "receive_bytes": "WAN alınan bayt", "transmit_bytes": "WAN gönderilen bayt",
-            "receive_errors": "WAN alma hataları", "transmit_errors": "WAN gönderme hataları",
-            "receive_drops": "WAN alınırken düşen paketler", "transmit_drops": "WAN gönderilirken düşen paketler",
+            "receive_bytes": "WAN bytes received", "transmit_bytes": "WAN bytes sent",
+            "receive_errors": "WAN receive errors", "transmit_errors": "WAN transmit errors",
+            "receive_drops": "WAN packets dropped on receive", "transmit_drops": "WAN packets dropped on transmit",
         }.items()}
         w = ifs.get(wan) if wan else None
         if isinstance(w, dict):
@@ -777,7 +753,7 @@ class MeshCollector:
             wup.add_metric([wl], 1 if w.get("connected") == "yes" else 0)
             if num(w.get("uptime")) is not None:
                 wtime.add_metric([wl], num(w.get("uptime")))
-                wtext.add_metric([wl, tr_duration(num(w.get("uptime")))], 1)
+                wtext.add_metric([wl, duration(num(w.get("uptime")))], 1)
             try:
                 stat = self.c.get(f"show/interface/stat?name={wan}")
                 for k, src in [("receive_bytes", "rxbytes"), ("transmit_bytes", "txbytes"),
@@ -786,7 +762,7 @@ class MeshCollector:
                     if num(stat.get(src)) is not None:
                         cnt[k].add_metric([wl], num(stat[src]))
             except Exception as e:
-                log.debug("WAN sayaçları okunamadı: %s", e)
+                log.debug("WAN counters read failed: %s", e)
         yield winfo
         yield wup
         yield wtime
@@ -794,10 +770,10 @@ class MeshCollector:
         yield from cnt.values()
 
         vl = ["interface", "name", "type"]
-        ven = GaugeMetricFamily("keenetic_vpn_enabled", "VPN tüneli açık mı (ayar, 1/0)", labels=vl)
-        vup = GaugeMetricFamily("keenetic_vpn_up", "VPN tüneli bağlı mı (1/0)", labels=vl)
-        vtime = GaugeMetricFamily("keenetic_vpn_uptime_seconds", "VPN tünelinin bağlı kalma süresi", labels=vl)
-        vtext = GaugeMetricFamily("keenetic_vpn_uptime_text", "VPN bağlı kalma süresi, Türkçe metin (text etiketi)",
+        ven = GaugeMetricFamily("keenetic_vpn_enabled", "VPN tunnel enabled (setting, 1/0)", labels=vl)
+        vup = GaugeMetricFamily("keenetic_vpn_up", "VPN tunnel connected (1/0)", labels=vl)
+        vtime = GaugeMetricFamily("keenetic_vpn_uptime_seconds", "VPN tunnel connection time", labels=vl)
+        vtext = GaugeMetricFamily("keenetic_vpn_uptime_text", "VPN connection time as text in KEENETIC_LANG (text label)",
                                   labels=vl + ["text"])
         for name, v in ifs.items():
             if not isinstance(v, dict) or str(v.get("type", "")).lower() not in VPN_TYPES:
@@ -807,7 +783,7 @@ class MeshCollector:
             vup.add_metric(lv, 1 if v.get("connected") == "yes" else 0)
             if num(v.get("uptime")) is not None and v.get("connected") == "yes":
                 vtime.add_metric(lv, num(v.get("uptime")))
-                vtext.add_metric(lv + [tr_duration(num(v.get("uptime")))], 1)
+                vtext.add_metric(lv + [duration(num(v.get("uptime")))], 1)
         yield ven
         yield vup
         yield vtime
@@ -828,39 +804,31 @@ class MeshCollector:
         elif up and self.outage_start is not None:
             start, offset = self.outage_start
             self.outages = (self.outages + [(start, now, offset)])[-50:]
-            log.info("internet kesintisi bitti: %s", self._minutes(now - start))
+            log.info("internet outage ended: %s", minutes(now - start))
             self.outage_start = None
         fmt = lambda t, off: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t + off))
         fam = GaugeMetricFamily("keenetic_internet_outage_seconds",
-                                "İnternet kesintisinin süresi; başlangıç/bitiş router saatiyle (son 50 kesinti)",
+                                "Internet outage duration; start/end in router time (last 50 outages; ended=\"ongoing\" while it lasts)",
                                 labels=["started", "ended", "text"])
         for start, end, off in self.outages:
             ended = fmt(end, off)
             same_day = ended[:10] == fmt(start, off)[:10]
-            fam.add_metric([fmt(start, off), ended[11:] if same_day else ended, self._minutes(end - start)], end - start)
+            fam.add_metric([fmt(start, off), ended[11:] if same_day else ended, minutes(end - start)], end - start)
         if self.outage_start is not None:
             start, off = self.outage_start
-            fam.add_metric([fmt(start, off), "sürüyor", ""], now - start)
+            fam.add_metric([fmt(start, off), "ongoing", ""], now - start)
         return fam
-
-    @staticmethod
-    def _minutes(seconds):
-        """Kesinti süresi dakika hassasiyetinde: "1 saat 12 dk", "36 dk"."""
-        h, m = divmod(round(seconds / 60), 60)
-        if h:
-            return f"{h} saat {m} dk" if m else f"{h} saat"
-        return f"{m} dk" if m else "1 dk'dan az"
 
     def _system(self):
         L = ["device"]
         fam = {k: GaugeMetricFamily(f"keenetic_system_{k}", h, labels=L) for k, h in {
-            "cpu_load_percent": "CPU yükü (%, son ~30 sn ortalaması)",
-            "cpu_load_max_percent": "CPU yükü (%, son ~30 sn en yüksek)",
-            "memory_used_bytes": "Kullanılan bellek",
+            "cpu_load_percent": "CPU load (%, average of the last ~30 s)",
+            "cpu_load_max_percent": "CPU load (%, peak of the last ~30 s)",
+            "memory_used_bytes": "Memory used",
             "memory_total_bytes": "Toplam bellek",
-            "uptime_seconds": "Cihazın açık kalma süresi",
+            "uptime_seconds": "Device uptime",
         }.items()}
-        uptext = GaugeMetricFamily("keenetic_system_uptime_text", "Açık kalma süresi, Türkçe metin (text etiketi)",
+        uptext = GaugeMetricFamily("keenetic_system_uptime_text", "Uptime as text in KEENETIC_LANG (text label)",
                                    labels=L + ["text"])
         now = time.time()
         for device, (d, at) in self.system.snapshot().items():
@@ -873,7 +841,7 @@ class MeshCollector:
                 if num(v) is not None:
                     fam[k].add_metric([device], num(v))
             if num(sysi.get("uptime")) is not None:
-                uptext.add_metric([device, tr_duration(num(sysi["uptime"]))], 1)
+                uptext.add_metric([device, duration(num(sysi["uptime"]))], 1)
             mem = str(sysi.get("memory", ""))  # "kullanılan/toplam" kB
             if "/" in mem:
                 used, total = (num(x) for x in mem.split("/", 1))
@@ -886,9 +854,9 @@ class MeshCollector:
     def _roam(self):
         L = ["mac", "name", "event", "from_device", "from_band", "to_device", "to_band", "method"]
         total = CounterMetricFamily("keenetic_mesh_roam_events",
-                                    "Mesh olayları (event: roam = erişim noktası değiştirdi, join = bağlandı, "
-                                    "leave = ayrıldı); exporter açıldıktan sonrakiler", labels=L)
-        recent = GaugeMetricFamily("keenetic_mesh_roam_event", "Son mesh olayları; değer = olay zamanı (unix)",
+                                    "Mesh events (event: roam = changed access point, join = connected, "
+                                    "leave = left); since the exporter started", labels=L)
+        recent = GaugeMetricFamily("keenetic_mesh_roam_event", "Recent mesh events; value = event time (unix)",
                                    labels=["id", "mac", "name", "event", "from", "to", "method"])
         counts, events, names = self.roam.snapshot()
         for key, n in counts.items():
@@ -903,54 +871,54 @@ class MeshCollector:
         yield recent
 
     def _apps(self):
-        L = ["app", "group"]
+        L = ["app", "group", "group_id"]
         rx = CounterMetricFamily("keenetic_application_receive_bytes",
-                                 "Uygulamadan alınan (indirilen) bayt, tüm cihazlar; exporter açıldıktan sonrası",
+                                 "Bytes received (downloaded) from the application, all devices; since the exporter started",
                                  labels=L)
         tx = CounterMetricFamily("keenetic_application_transmit_bytes",
-                                 "Uygulamaya gönderilen (yüklenen) bayt, tüm cihazlar; exporter açıldıktan sonrası",
+                                 "Bytes sent (uploaded) to the application, all devices; since the exporter started",
                                  labels=L)
-        for (app, group), (r, t) in self.apps.snapshot().items():
-            rx.add_metric([app, group], r)
-            tx.add_metric([app, group], t)
+        for (app, group), (r, x) in self.apps.snapshot().items():
+            rx.add_metric([app, group, group_id(group)], r)
+            tx.add_metric([app, group, group_id(group)], x)
         yield rx
         yield tx
         active = GaugeMetricFamily("keenetic_application_active",
-                                   "Router'ın son 3 dakikada trafik saydığı uygulama sayısı (0 = Trafik İzleme sayacı "
-                                   "durmuş olabilir)")
+                                   "Applications the router counted traffic for in the last 3 minutes (0 = the "
+                                   "Application Traffic Analyser counter may have stopped)")
         n, at = self.apps.active
         if at and time.time() - at < 3 * APP_INTERVAL:
             active.add_metric([], n)
         yield active
 
     def _usage(self):
-        L = ["mac", "name", "group"]
+        L = ["mac", "name", "group", "group_id"]
         secs = CounterMetricFamily("keenetic_client_usage_seconds",
-                                   "Cihazın kategoride trafik yaptığı süre (USAGE_MIN_BYTES/dk üstü dakikalar)", labels=L)
-        byts = CounterMetricFamily("keenetic_client_usage_bytes", "Cihazın kategorideki açık bağlantı trafiği", labels=L)
+                                   "Time the device had traffic in the category (minutes above USAGE_MIN_BYTES/min)", labels=L)
+        byts = CounterMetricFamily("keenetic_client_usage_bytes", "Open-connection traffic of the device in the category", labels=L)
         app = CounterMetricFamily("keenetic_client_app_usage_seconds",
-                                  "Cihazın uygulamada trafik yaptığı süre (USAGE_MIN_BYTES/dk üstü dakikalar)",
-                                  labels=["mac", "name", "app", "group"])
+                                  "Time the device had traffic in the application (minutes above USAGE_MIN_BYTES/min)",
+                                  labels=["mac", "name", "app", "group", "group_id"])
         today = GaugeMetricFamily("keenetic_client_usage_today_seconds",
-                                  "Cihazın kategoride bugünkü kullanım süresi (router saatiyle gece yarısı sıfırlanır)",
+                                  "Device usage time in the category today (resets at midnight router time)",
                                   labels=L)
         groups, apps, days = self.usage.snapshot()
         for lv, s in days.items():
-            today.add_metric(list(lv), s)
+            today.add_metric(list(lv) + [group_id(lv[2])], s)
         for (mac, name, group), (s, b) in groups.items():
-            secs.add_metric([mac, name, group], s)
-            byts.add_metric([mac, name, group], b)
+            secs.add_metric([mac, name, group, group_id(group)], s)
+            byts.add_metric([mac, name, group, group_id(group)], b)
         for lv, s in apps.items():
-            app.add_metric(list(lv), s)
+            app.add_metric(list(lv) + [group_id(lv[3])], s)
         yield from (secs, byts, app, today)
 
     def _services(self):
         L = ["device", "service", "kind"]
-        up = GaugeMetricFamily("keenetic_service_up", "Servis / süreç çalışıyor mu (1/0)", labels=L)
+        up = GaugeMetricFamily("keenetic_service_up", "Service / process running (1/0)", labels=L)
         enabled = GaugeMetricFamily("keenetic_service_enabled",
-                                    "Servis ayarlarda açık mı (1/0); kapalıyken durması uyarı üretmez", labels=L)
-        pid = GaugeMetricFamily("keenetic_service_pid", "Sürecin numarası; değişirse yeniden başlamıştır", labels=L)
-        mem = GaugeMetricFamily("keenetic_service_memory_bytes", "Sürecin kullandığı bellek (RSS)", labels=L)
+                                    "Service enabled in settings (1/0); a disabled service that stops raises no alert", labels=L)
+        pid = GaugeMetricFamily("keenetic_service_pid", "Process ID; a change means it restarted", labels=L)
+        mem = GaugeMetricFamily("keenetic_service_memory_bytes", "Process memory (RSS)", labels=L)
         now = time.time()
         for device, (items, at) in self.services.snapshot().items():
             if now - at > 3 * SERVICE_INTERVAL:
@@ -968,19 +936,19 @@ class MeshCollector:
     def _router_log(self):
         L = ["device", "ip"]
         seen = GaugeMetricFamily("keenetic_security_ip_last_seen_seconds",
-                                 "Saldıran IP'nin günlükte son görüldüğü zaman (unix)", labels=L)
-        bans = GaugeMetricFamily("keenetic_security_ip_bans", "IP'nin engellenme sayısı", labels=L)
+                                 "Last time the attacking IP appeared in the log (unix)", labels=L)
+        bans = GaugeMetricFamily("keenetic_security_ip_bans", "Times the IP was banned", labels=L)
         bad = GaugeMetricFamily("keenetic_security_ip_malicious_requests",
-                                "Router'ın kötü niyetli saydığı istek sayısı", labels=L)
+                                "Requests the router considered malicious", labels=L)
         info = GaugeMetricFamily("keenetic_security_ip_info",
-                                 "Son engellendiği protokol ve son istediği yollar", labels=L + ["protocol", "paths"])
-        until = GaugeMetricFamily("keenetic_security_ban_until_seconds", "Engelin bittiği/biteceği zaman (unix)",
+                                 "Protocol of the last ban and last requested paths", labels=L + ["protocol", "paths"])
+        until = GaugeMetricFamily("keenetic_security_ban_until_seconds", "Time the ban ended / will end (unix)",
                                   labels=["device", "protocol", "ip"])
-        msgs = CounterMetricFamily("keenetic_log_lines", "Router günlüğünden okunan satır", labels=["device"])
-        last = GaugeMetricFamily("keenetic_log_read_seconds", "Router günlüğünün son okunduğu zaman (unix)",
+        msgs = CounterMetricFamily("keenetic_log_lines", "Lines read from the router log", labels=["device"])
+        last = GaugeMetricFamily("keenetic_log_read_seconds", "Last time the router log was read (unix)",
                                  labels=["device"])
         login = GaugeMetricFamily("keenetic_admin_login_seconds",
-                                  "Router'a yönetici girişi zamanı (unix; exporter'ın kendi kullanıcısı hariç)",
+                                  "Admin login time on the router (unix; the exporter's own user excluded)",
                                   labels=["device", "user", "ip", "interface", "client", "scope"])
         ips, devices, logins = self.logs.snapshot()
         for (device, ip), st in ips.items():
@@ -1000,10 +968,10 @@ class MeshCollector:
             login.add_metric(list(lv), at)
         L = ["device", "level", "origin", "signature"]
         issues = CounterMetricFamily("keenetic_log_issue_lines",
-                                     "Sürüm başına günlükteki hata/uyarı satırı (maskelenmiş imza)",
+                                     "Error/warning log lines per firmware version (masked signature)",
                                      labels=["device", "version", "level", "origin", "signature"])
         issue_last = GaugeMetricFamily("keenetic_log_issue_last_seen_seconds",
-                                       "Hata/uyarı imzasının son görüldüğü zaman (unix)", labels=L)
+                                       "Last time the error/warning signature was seen (unix)", labels=L)
         seen_at = {}
         for (device, version, level, origin, signature), n, at in self.logs.issue_snapshot():
             issues.add_metric([device, version, level, origin, signature], n)
@@ -1013,10 +981,10 @@ class MeshCollector:
             issue_last.add_metric(list(key), at)
         L = ["device", "interface", "channel", "detector"]
         radar = CounterMetricFamily("keenetic_radio_dfs_radar_detections",
-                                    "Router günlüğündeki DFS radar algılamaları (RDD2 = arka plan dedektörü)",
+                                    "DFS radar detections in the router log (RDD2 = background detector)",
                                     labels=L)
         radar_last = GaugeMetricFamily("keenetic_radio_dfs_radar_last_seen_seconds",
-                                       "Radarın son algılandığı zaman (unix)", labels=L)
+                                       "Last radar detection time (unix)", labels=L)
         for key, n, at in self.logs.radar_snapshot():
             radar.add_metric(list(key), n)
             radar_last.add_metric(list(key), at)
@@ -1024,15 +992,15 @@ class MeshCollector:
 
     # ---------- yazılım sürümleri / güncellemeler ----------
     def _firmware(self):
-        info = GaugeMetricFamily("keenetic_firmware_info", "Kurulu yazılım (değer her zaman 1)",
+        info = GaugeMetricFamily("keenetic_firmware_info", "Installed firmware (value is always 1)",
                                  labels=["device", "channel", "sandbox", "installed", "title"])
         upd = GaugeMetricFamily("keenetic_firmware_update_available",
-                                "Cihazın takip ettiği kanalda güncelleme var mı (1/0)",
+                                "Update available on the device's channel (1/0)",
                                 labels=["device", "channel", "available"])
         chan = GaugeMetricFamily("keenetic_firmware_channel_newer",
-                                 "Kanaldaki son sürüm kurulu sürümden yeni mi (1/0)",
+                                 "Latest version on the channel is newer than installed (1/0)",
                                  labels=["device", "channel", "sandbox", "version"])
-        age = GaugeMetricFamily("keenetic_firmware_check_age_seconds", "Son güncelleme kontrolünden bu yana",
+        age = GaugeMetricFamily("keenetic_firmware_check_age_seconds", "Time since the last update check",
                                 labels=["device"])
         for device, (fw, at) in self.firmware.snapshot().items():
             age.add_metric([device], time.time() - at)
@@ -1055,7 +1023,7 @@ class MeshCollector:
             lv = [scanner,
                   "2.4 GHz" if ch is not None and ch <= 14 else "5 GHz",
                   str(ap.get("address", "")).lower(),
-                  ap.get("essid") or "(gizli)",
+                  ap.get("essid") or t("hidden_ssid"),
                   str(int(ch)) if ch is not None else "",
                   str(ap.get("bandwidth", "")),
                   str(ap.get("encryption", "")),
@@ -1097,7 +1065,7 @@ class DeviceWorker(threading.Thread):
         try:
             members = as_list(client(HOST).get("show/mws/member"), "member")
         except Exception as e:
-            log.warning("%s: mesh üyeleri okunamadı: %s", self.name, e)
+            log.warning("%s: mesh members read failed: %s", self.name, e)
             members = []
         for mem in members:
             ip = mem.get("ip")
@@ -1114,7 +1082,7 @@ class DeviceWorker(threading.Thread):
                 try:
                     result = self.poll(client(host))
                 except Exception as e:  # opsiyonel veri; eski sonuç korunur
-                    log.warning("%s %s (%s) okunamadı: %s", self.name, name, host, e)
+                    log.warning("%s %s (%s) read failed: %s", self.name, name, host, e)
                     continue
                 with self.lock:
                     self.results[name] = (result, time.time())
@@ -1225,7 +1193,7 @@ class RoamWorker(DeviceWorker):
                     if isinstance(v, dict) and v.get("type") == "AccessPoint" and v.get("mac"):
                         aps[v["mac"].lower()] = name
             except Exception as e:  # eski eşleme korunur
-                log.warning("roam: %s erişim noktaları okunamadı: %s", name, e)
+                log.warning("roam: %s access points read failed: %s", name, e)
         self.aps, self.aps_at = {**self.aps, **aps}, time.time()
         return self.aps
 
@@ -1266,7 +1234,7 @@ class RoamWorker(DeviceWorker):
             try:
                 self._poll()
             except Exception as e:  # opsiyonel veri; bir sonraki turda tekrar
-                log.warning("roam: dolaşım günlüğü okunamadı: %s", e)
+                log.warning("roam: roaming log read failed: %s", e)
             time.sleep(self.interval)
 
     def _poll(self):
@@ -1315,7 +1283,7 @@ class AppWorker(DeviceWorker):
     @staticmethod
     def _app_name(a):
         if a.get("id-num") == 0:
-            return "Sınıflandırılmamış"
+            return t("unclassified")
         # "Google FCM (encrypted, google)" -> "Google FCM", "Cloudflare (application)" -> "Cloudflare"
         return re.sub(r"( \([^)]*\))+$", "", a.get("long") or "") or a.get("short") or "?"
 
@@ -1324,7 +1292,7 @@ class AppWorker(DeviceWorker):
             try:
                 self._poll()
             except Exception as e:  # opsiyonel veri; bir sonraki turda tekrar
-                log.warning("apps: uygulama trafiği okunamadı: %s", e)
+                log.warning("apps: application traffic read failed: %s", e)
             time.sleep(self.interval)
 
     def _poll(self):
@@ -1336,7 +1304,7 @@ class AppWorker(DeviceWorker):
             # uygulamaları da listeler, grafik ise çok kalemde eksik döner
             if "id-num" in a and num(a.get("sumbytes")):
                 group = a.get("group-long") or ""
-                apps[a["id-num"]] = (self._app_name(a), APP_GROUPS.get(group, group))
+                apps[a["id-num"]] = (self._app_name(a), app_group(group)[1])
         self.active = (len(apps), time.time())
         if not apps:
             return
@@ -1396,7 +1364,7 @@ class UsageWorker(DeviceWorker):
             try:
                 self._poll()
             except Exception as e:  # opsiyonel veri; bir sonraki turda tekrar
-                log.warning("usage: cihaz trafiği okunamadı: %s", e)
+                log.warning("usage: host traffic read failed: %s", e)
             time.sleep(self.interval)
 
     def _poll(self):
@@ -1418,7 +1386,7 @@ class UsageWorker(DeviceWorker):
                 # bağlantı kapanıp yenisi açıldıysa sayaç küçülür; yeni bağlantının tamamı sayılır
                 old = self.prev.get(key, 0)
                 group = a.get("group-long") or ""
-                g = (mac, name, APP_GROUPS.get(group, group))
+                g = (mac, name, app_group(group)[1])
                 delta = b - old if b >= old else b
                 groups[g] = groups.get(g, 0) + delta
                 k = (mac, name, AppWorker._app_name(a), g[2])
@@ -1477,7 +1445,7 @@ class ServiceWorker(DeviceWorker):
             obj, svc = p.get("object"), p.get("service")
             pid = num(p.get("pid")) or 0
             if obj:
-                key = (obj.get("id") or "?", "servis")
+                key = (obj.get("id") or "?", "service")
                 if svc:
                     running = svc.get("state") == "STARTED" and bool(svc.get("alive"))
                     # "started" = kullanıcı/ayar servisi açık istiyor (arayüzden kapatınca false
@@ -1486,7 +1454,7 @@ class ServiceWorker(DeviceWorker):
                 else:
                     running, configured = obj.get("state") == "RUNNING", None
             elif p.get("comm") and p.get("ppid") == "1":
-                key, running, configured = (p["comm"], "süreç"), pid > 0, None
+                key, running, configured = (p["comm"], "process"), pid > 0, None
             else:
                 continue
             rss = (num(str(p.get("vm-rss", "")).split()[0] if p.get("vm-rss") else None) or 0) * 1024
@@ -1561,7 +1529,7 @@ class LogWorker(DeviceWorker):
             if items and items[-1]["id"] < last:
                 last = None  # satır numaraları sıfırlandı
             elif items and items[0]["id"] > last + 1:
-                log.warning("%s: günlükte %d satır okunamadan silindi", device, items[0]["id"] - last - 1)
+                log.warning("%s: %d log lines were dropped before they could be read", device, items[0]["id"] - last - 1)
         new = [x for x in items if last is None or x["id"] > last]
         now = time.time()
         clock = self._clock(client) if new else None
@@ -1577,7 +1545,7 @@ class LogWorker(DeviceWorker):
                     self._dfs(device, x["message"]["message"], at, 0 if first else 1)
                     self.handle(device, x["message"]["message"], at)
                 except Exception as e:
-                    log.warning("günlük satırı işlenemedi: %s", e)
+                    log.warning("log line could not be processed: %s", e)
             n, _ = self.devices.get(device, (0, 0))
             self.devices[device] = (n + len(new), now)
             if items:
@@ -1588,7 +1556,7 @@ class LogWorker(DeviceWorker):
         text = item["message"]["message"]
         if not level or LOG_ISSUE_SKIP.search(text) or f"[{LOGIN}#" in text:
             return
-        origin = "eklenti" if "Opkg::Manager" in text else "açılış" if booting else "sistem"
+        origin = "addon" if "Opkg::Manager" in text else "boot" if booting else "system"
         for mask, repl in LOG_ISSUE_MASKS:
             text = mask.sub(repl, text)
         ident = item.get("ident", "")
@@ -1613,7 +1581,7 @@ class LogWorker(DeviceWorker):
             st["pending"] += count
             st["last"] = max(st["last"], at)
             if time.time() - at < 300:
-                log.info("%s: %s kanal %s radar algılandı (%s)", device, iface, channel or "?", detector)
+                log.info("%s: %s radar detected on channel %s (%s)", device, iface, channel or "?", detector)
 
     def _ip(self, device, ip, at):
         st = self.ips.setdefault((device, ip), {"bans": 0, "malicious": 0, "protocol": "",
@@ -1628,7 +1596,7 @@ class LogWorker(DeviceWorker):
             st["bans"] += 1
             st["protocol"], st["ban_until"] = proto, max(st["ban_until"], at + minutes * 60)
             if time.time() - at < 300:
-                log.info("%s: %s %s için %d dk engellendi", device, ip, proto, minutes)
+                log.info("%s: %s banned (%s) for %d min", device, ip, proto, minutes)
         elif r := LOG_MALICIOUS.search(msg):
             path, ip = r.group(1)[:80], r.group(2)
             st = self._ip(device, ip, at)
@@ -1645,17 +1613,17 @@ class LogWorker(DeviceWorker):
     def _login(device, g, now):
         user, scheme, ip, iface, agent, os_, via = g.group(1, 3, 4, 5, 6, 7, 8)
         if via in CLOUD_VIA or scheme.startswith(("coala", "sndns")):
-            scope = "bulut"
+            scope = "cloud"
         else:
             try:
-                scope = "internet" if ipaddress.ip_address(ip.strip("[]")).is_global else "yerel"
+                scope = "internet" if ipaddress.ip_address(ip.strip("[]")).is_global else "local"
             except ValueError:
                 scope = "internet"
         client = ", ".join(x for x in (agent, os_) if x != "unknown")
-        via = {"browser-direct": "tarayıcı", "mobile-app": "mobil uygulama",
-               "rmm-cloud": "Keenetic bulutu"}.get(via, via)
+        via = {"browser-direct": t("via_browser"), "mobile-app": t("via_app"),
+               "rmm-cloud": t("via_cloud")}.get(via, via)
         if time.time() - now < 300:
-            log.info("%s: %s girişi, %s (%s)", device, user, ip, scope)
+            log.info("%s: %s login from %s (%s)", device, user, ip, scope)
         return {"device": device, "user": user, "ip": ip, "interface": iface,
                 "client": f"{client} ({via})" if client else via, "scope": scope, "at": now}
 
@@ -1698,7 +1666,7 @@ class LogWorker(DeviceWorker):
                 try:
                     self.read(name, client(host))
                 except Exception as e:  # sonraki turda kalınan yerden devam edilir
-                    log.warning("log %s (%s) okunamadı: %s", name, host, e)
+                    log.warning("log %s (%s) read failed: %s", name, host, e)
             time.sleep(self.interval)
 
 
@@ -1794,7 +1762,7 @@ def asn_names(ips):
             while chunk := s.recv(4096):
                 data += chunk
     except OSError as e:
-        log.info("erişim: AS bilgisi alınamadı: %s", e)
+        log.info("reach: AS lookup failed: %s", e)
         return {}
     names = {}
     for line in data.decode(errors="replace").splitlines():
@@ -1821,7 +1789,7 @@ class ReachWorker(threading.Thread):
                 addr, _, port = addr.rpartition(":")
                 port = int(port)
             if method not in ("icmp", "tcp") or not op or not addr:
-                log.warning("erişim: hedef anlaşılamadı: %s", item)
+                log.warning("reach: invalid target: %s", item)
                 continue
             self.targets.append((op.strip(), method, addr, port))
         self.lock = threading.Lock()
@@ -1848,11 +1816,11 @@ class ReachWorker(threading.Thread):
             try:
                 rtt = icmp_ping(ip, REACH_TIMEOUT) if method == "icmp" else tcp_connect(ip, port, REACH_TIMEOUT)
             except PermissionError:
-                log.warning("erişim: %s atlandı: yetkisiz ping kapalı (net.ipv4.ping_group_range)", key[1])
+                log.warning("reach: %s skipped: unprivileged ping disabled (net.ipv4.ping_group_range)", key[1])
                 self.skip.add(target)
                 return key, None
             except OSError as e:
-                log.warning("erişim: %s denenemedi: %s", key[1], e)
+                log.warning("reach: %s could not be tested: %s", key[1], e)
                 return key, None
             if rtt is not None:
                 return key, rtt
@@ -1862,7 +1830,7 @@ class ReachWorker(threading.Thread):
         """Operatörün ilk hedefine traceroute; (kesildiği yer, yol) metinleri."""
         ip = next((v for (o, _), v in self.ips.items() if o == op), None)
         if not ip:
-            return "hedef adı çözülemedi", ""
+            return t("trace_unresolved"), ""
         hops = traceroute(ip)
         names = asn_names([h for _, h in hops if h])
         parts, last = [], None
@@ -1878,21 +1846,22 @@ class ReachWorker(threading.Thread):
                 parts.append(f"{h} ({names[h]})" if h in names else h)
         path = " → ".join(parts)
         if not last:
-            stop = "router'dan sonra hiçbir durak yanıt vermedi"
+            stop = t("trace_no_reply")
         elif last[1] == ip:
-            stop = "hedefe ulaşıldı (yalnız denenen bağlantı noktası yanıt vermiyor)"
+            stop = t("trace_reached")
         else:
-            stop = f"{last[0]}. durak {last[1]}" + (f" ({names[last[1]]})" if last[1] in names else "") + " sonrası"
-        log.warning("erişim: %s kesik; yol kesildiği yer: %s; yol: %s", op, stop, path)
+            stop = t("trace_after_hop", hop=last[0],
+                     addr=last[1] + (f" ({names[last[1]]})" if last[1] in names else ""))
+        log.warning("reach: %s down; path breaks at: %s; path: %s", op, stop, path)
         return stop, path
 
     def run(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
             while True:
-                ops = list(dict.fromkeys(t[0] for t in self.targets if t not in self.skip))
-                targets = [t for t in self.targets if t not in self.skip]
+                ops = list(dict.fromkeys(tg[0] for tg in self.targets if tg not in self.skip))
+                targets = [tg for tg in self.targets if tg not in self.skip]
                 results = {k: v for k, v in pool.map(self.probe, targets)
-                           if not any(k == (t[0], self.label(*t[1:])) for t in self.skip)}
+                           if not any(k == (tg[0], self.label(*tg[1:])) for tg in self.skip)}
                 ok = {op: any(r is not None for (o, _), r in results.items() if o == op) for op in ops}
                 internet = any(ok.values())
                 for op in ops:
@@ -1907,12 +1876,12 @@ class ReachWorker(threading.Thread):
                         except Exception:
                             offset = 0
                         # İnternet tümden yoksa traceroute anlamsız; internet kesintisi ayrıca izleniyor
-                        stop, path = self.trace(op) if internet else ("internet bağlantısı yok", "")
+                        stop, path = self.trace(op) if internet else (t("trace_no_internet"), "")
                         with self.lock:
                             self.down[op] = (now - REACH_INTERVAL * (REACH_FAILS - 1), offset, stop, path)
                     elif ok[op] and op in self.down:
                         start, offset, stop, path = self.down[op]
-                        log.info("erişim: %s yeniden erişilebilir (%s)", op, MeshCollector._minutes(now - start))
+                        log.info("reach: %s reachable again (%s)", op, minutes(now - start))
                         with self.lock:
                             del self.down[op]
                             self.history = (self.history + [(op, start, now, offset, stop, path)])[-REACH_HISTORY:]
@@ -1929,11 +1898,11 @@ class ReachCollector:
         w = self.w
         with w.lock:
             results, down, history = dict(w.results), dict(w.down), list(w.history)
-        up = GaugeMetricFamily("keenetic_reach_up", "Hedefe erişim (1/0)", labels=["operator", "target"])
-        rtt = GaugeMetricFamily("keenetic_reach_rtt_seconds", "Hedefin yanıt süresi (ping ya da TCP bağlantısı)",
+        up = GaugeMetricFamily("keenetic_reach_up", "Target reachable (1/0)", labels=["operator", "target"])
+        rtt = GaugeMetricFamily("keenetic_reach_rtt_seconds", "Target response time (ping or TCP connect)",
                                 labels=["operator", "target"])
         opup = GaugeMetricFamily("keenetic_reach_operator_up",
-                                 "Operatöre erişim: hedeflerinden en az biri yanıt veriyor mu (1/0)", labels=["operator"])
+                                 "Operator reachability: at least one of its targets answers (1/0)", labels=["operator"])
         ops = {}
         for (op, target), r in results.items():
             up.add_metric([op, target], 0 if r is None else 1)
@@ -1943,8 +1912,8 @@ class ReachCollector:
         for op in ops:
             opup.add_metric([op], 0 if op in down else 1)
         out = GaugeMetricFamily("keenetic_reach_outage_seconds",
-                                "Operatöre erişim kesintisi; başlangıç/bitiş router saatiyle, yolun kesildiği yer "
-                                "ve traceroute (son kesintiler)",
+                                "Operator reachability outage; start/end in router time, where the path breaks "
+                                "and traceroute (recent outages; ended=\"ongoing\" while it lasts)",
                                 labels=["operator", "started", "ended", "text", "stop", "path"])
         fmt = lambda t, off: time.strftime("%Y-%m-%d %H:%M", time.gmtime(t + off))
         now = time.time()
@@ -1952,15 +1921,15 @@ class ReachCollector:
             ended = fmt(end, off)
             same_day = ended[:10] == fmt(start, off)[:10]
             out.add_metric([op, fmt(start, off), ended[11:] if same_day else ended,
-                            MeshCollector._minutes(end - start), stop, path], end - start)
+                            minutes(end - start), stop, path], end - start)
         for op, (start, off, stop, path) in down.items():
-            out.add_metric([op, fmt(start, off), "sürüyor", "", stop, path], now - start)
+            out.add_metric([op, fmt(start, off), "ongoing", "", stop, path], now - start)
         yield from (up, rtt, opup, out)
 
 
 if __name__ == "__main__":
     if not PASSWORD:
-        log.warning("KEENETIC_PASSWORD boş")
+        log.warning("KEENETIC_PASSWORD is empty")
     survey, radio, clients, firmware = SurveyWorker(), RadioWorker(), ClientsWorker(), FirmwareWorker()
     security, logs, system, roam = SecurityWorker(), LogWorker(), SystemWorker(), RoamWorker()
     apps, services, usage = AppWorker(), ServiceWorker(), UsageWorker()
@@ -1993,6 +1962,6 @@ if __name__ == "__main__":
     if RADIO_INTERFACES:
         radio.start()
     start_http_server(PORT)
-    log.info("Exporter :%d/metrics üzerinde, hedef %s", PORT, HOST)
+    log.info("Exporter on :%d/metrics, target %s", PORT, HOST)
     while True:
         time.sleep(3600)
