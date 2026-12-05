@@ -44,7 +44,7 @@
         {
           "refId": "A",
           "expr": "keenetic_up",
-          "legendFormat": "",
+          "legendFormat": "Ana router",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -87,12 +87,13 @@
       "options": {
         "colorMode": "background",
         "graphMode": "area",
-        "textMode": "value",
+        "textMode": "value_and_name",
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ]
-        }
+        },
+        "wideLayout": false
       }
     },
     {
