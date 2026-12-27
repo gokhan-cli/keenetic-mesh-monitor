@@ -136,6 +136,29 @@ REACH_TIMEOUT = 3.0
 REACH_HOPS = 20
 REACH_HISTORY = 30  # metrikte tutulan son kesinti sayısı
 
+# İnternetten gelen bağlantı denemeleri: router'daki tools/router/kscan scripti dakikada bir
+# özetini POST eder. Yalnız router'ın adresinden (ve SCAN_ALLOW'daki adreslerden) kabul edilir.
+SCAN_PORT = int(os.environ.get("SCAN_PORT", "9878"))
+SCAN_ALLOW = [x.strip() for x in os.environ.get("SCAN_ALLOW", "").split(",") if x.strip()]
+SCAN_RETENTION = 86400  # kaynak IP ve port listelerinin kapsadığı süre (sn)
+SCAN_MAX_IPS = 5000
+SCAN_TOP = 50
+# Panoda ve sayaçlarda adıyla gösterilen portlar; ötekiler sayaçta "other" olur
+SCAN_SERVICES = {
+    ("tcp", 21): "FTP", ("tcp", 22): "SSH", ("tcp", 23): "Telnet", ("tcp", 25): "SMTP", ("udp", 53): "DNS",
+    ("tcp", 53): "DNS", ("tcp", 80): "HTTP", ("tcp", 81): "HTTP", ("tcp", 110): "POP3", ("udp", 123): "NTP",
+    ("tcp", 135): "MS-RPC", ("udp", 137): "NetBIOS", ("tcp", 139): "NetBIOS", ("tcp", 143): "IMAP",
+    ("udp", 161): "SNMP", ("udp", 389): "LDAP", ("tcp", 443): "HTTPS", ("udp", 443): "QUIC", ("tcp", 445): "SMB",
+    ("udp", 500): "IPsec", ("tcp", 587): "SMTP", ("tcp", 993): "IMAPS", ("udp", 1194): "OpenVPN",
+    ("tcp", 1433): "MSSQL", ("tcp", 1723): "PPTP", ("udp", 1900): "SSDP/UPnP", ("tcp", 2323): "Telnet",
+    ("tcp", 3306): "MySQL", ("tcp", 3389): "RDP", ("udp", 3478): "STUN", ("udp", 4500): "IPsec",
+    ("udp", 5060): "SIP", ("tcp", 5060): "SIP", ("tcp", 5432): "PostgreSQL", ("tcp", 5555): "ADB",
+    ("tcp", 5900): "VNC", ("tcp", 6379): "Redis", ("tcp", 7547): "TR-069", ("tcp", 8080): "HTTP",
+    ("tcp", 8291): "Winbox", ("tcp", 8443): "HTTPS", ("tcp", 8888): "HTTP", ("tcp", 9200): "Elasticsearch",
+    ("udp", 11211): "Memcached", ("tcp", 27017): "MongoDB", ("tcp", 37215): "Huawei HG", ("udp", 51820): "WireGuard",
+    ("tcp", 52869): "UPnP", ("icmp", 0): "ping",
+}
+
 # Taramada controller'ın görünen adı (extender'lar mesh'teki adlarıyla görünür)
 CONTROLLER_NAME = os.environ.get("CONTROLLER_NAME") or t("controller_name")
 # Başarısız girişten sonra yeniden deneme süresi (sn)
@@ -1750,27 +1773,32 @@ def traceroute(ip, hops=REACH_HOPS, wait=1.0):
     return out
 
 
-def asn_names(ips):
-    """Team Cymru whois ile adres -> "AS12735 TURKNET" (bulunamazsa boş)."""
+def cymru_lookup(ips):
+    """Team Cymru whois (toplu): adres -> (AS numarası, ülke kodu, kısa AS adı). Bulunamayan yok."""
     public = [i for i in ips if ipaddress.ip_address(i).is_global]
     if not public:
         return {}
     try:
-        with socket.create_connection(("whois.cymru.com", 43), timeout=5) as s:
+        with socket.create_connection(("whois.cymru.com", 43), timeout=10) as s:
             s.sendall(("begin\nverbose\n" + "\n".join(public) + "\nend\n").encode())
             data = b""
             while chunk := s.recv(4096):
                 data += chunk
     except OSError as e:
-        log.info("reach: AS lookup failed: %s", e)
+        log.info("whois.cymru.com lookup failed: %s", e)
         return {}
-    names = {}
+    out = {}
     for line in data.decode(errors="replace").splitlines():
         f = [x.strip() for x in line.split("|")]
         if len(f) >= 7 and f[0].isdigit():
             name = re.sub(r"^AS(?=[A-Za-z])", "", f[6].split(",")[0].split(" ")[0]).split("-AS")[0]
-            names[f[1]] = f"AS{f[0]} {name}"
-    return names
+            out[f[1]] = (f[0], f[3], name)
+    return out
+
+
+def asn_names(ips):
+    """Adres -> "AS12735 TurkNet" (bulunamazsa yok)."""
+    return {ip: f"AS{asn} {name}" for ip, (asn, _, name) in cymru_lookup(ips).items()}
 
 
 class ReachWorker(threading.Thread):
@@ -1927,6 +1955,184 @@ class ReachCollector:
         yield from (up, rtt, opup, out)
 
 
+class ScanStore:
+    """Router'daki kscan scriptinin gönderdiği özetler: "proto<TAB>port<TAB>ip<TAB>sayı" satırları.
+    proto: tcp (SYN), udp, icmp (echo) ya da open (router'ın internete SYN-ACK ile yanıt verdiği port;
+    ip = deneyen adres)."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.packets = {}  # (proto, port etiketi, servis) -> toplam
+        self.open = {}  # (port, servis) -> toplam yanıt
+        self.ips = {}  # ip -> {"n", "first", "last", "ports": {(proto, port): n}}
+        self.ports = {}  # (proto, port) -> [(zaman, sayı)] son 24 saat
+        self.open_ips = {}  # (port, ip) -> son zaman
+        self.whois = {}  # ip -> (as, cc, ad, sorgu zamanı)
+        self.last_report = 0
+        self.offset = 0  # router saatinin UTC farkı (sn)
+
+    def add(self, body):
+        now = time.time()
+        rows = []
+        for line in body.splitlines()[:20000]:
+            f = line.split("\t")
+            if len(f) != 4:
+                continue
+            proto, port, ip, n = f
+            try:
+                port, n = int(port), int(n)
+                ipaddress.ip_address(ip)
+            except ValueError:
+                continue
+            if proto in ("tcp", "udp", "icmp", "open") and 0 <= port < 65536 and 0 < n < 10 ** 7:
+                rows.append((proto, port, ip, n))
+        with self.lock:
+            self.last_report = now
+            for proto, port, ip, n in rows:
+                if proto == "open":
+                    key = (str(port), SCAN_SERVICES.get(("tcp", port), ""))
+                    self.open[key] = self.open.get(key, 0) + n
+                    self.open_ips[(port, ip)] = now
+                    continue
+                svc = SCAN_SERVICES.get((proto, port))
+                key = (proto, str(port) if svc else "other", svc or "")
+                self.packets[key] = self.packets.get(key, 0) + n
+                self.ports.setdefault((proto, port), []).append((now, n))
+                e = self.ips.setdefault(ip, {"n": 0, "first": now, "last": now, "ports": {}})
+                e["n"] += n
+                e["last"] = now
+                e["ports"][(proto, port)] = e["ports"].get((proto, port), 0) + n
+            self._prune(now)
+        return len(rows)
+
+    def _prune(self, now):
+        old = now - SCAN_RETENTION
+        self.ips = {ip: e for ip, e in self.ips.items() if e["last"] >= old}
+        if len(self.ips) > SCAN_MAX_IPS:
+            keep = sorted(self.ips.items(), key=lambda kv: kv[1]["last"])[-SCAN_MAX_IPS:]
+            self.ips = dict(keep)
+        for k in list(self.ports):
+            self.ports[k] = [x for x in self.ports[k] if x[0] >= old]
+            if not self.ports[k]:
+                del self.ports[k]
+        self.open_ips = {k: v for k, v in self.open_ips.items() if v >= old}
+
+    def top_ips(self):
+        with self.lock:
+            return sorted(self.ips.items(), key=lambda kv: -kv[1]["n"])[:SCAN_TOP]
+
+    def lookup(self):
+        """En çok deneyen adresler için ülke ve ağ sahibi (7 gün önbellek)."""
+        now = time.time()
+        try:
+            self.offset = LogWorker._clock(client(HOST))[0]
+        except Exception:
+            pass
+        ips = [ip for ip, _ in self.top_ips()] + list({ip for _, ip in list(self.open_ips)})
+        need = [ip for ip in dict.fromkeys(ips) if now - self.whois.get(ip, (0, 0, 0, 0))[3] > 7 * 86400][:200]
+        if need:
+            found = cymru_lookup(need)
+            for ip in need:
+                asn, cc, name = found.get(ip, ("", "", ""))
+                self.whois[ip] = (asn, cc, name, now)
+        if len(self.whois) > 20000:
+            self.whois = dict(sorted(self.whois.items(), key=lambda kv: kv[1][3])[-10000:])
+
+
+def scan_server(store):
+    """Router'dan özet alan küçük HTTP sunucusu (POST /scan)."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import urlparse
+    allowed = set(SCAN_ALLOW)
+    try:
+        allowed.add(socket.gethostbyname(urlparse(HOST).hostname))
+    except (OSError, TypeError):
+        pass
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            if self.client_address[0] not in allowed or self.path.split("?")[0] != "/scan":
+                self.send_error(403)
+                return
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > 4 * 1024 * 1024:
+                self.send_error(413)
+                return
+            n = store.add(self.rfile.read(size).decode(errors="replace")) if size else store.add("")
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(f"ok {n}\n".encode())
+
+        def log_message(self, *args):
+            pass
+
+    srv = ThreadingHTTPServer(("0.0.0.0", SCAN_PORT), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True, name="scan-http").start()
+
+    def whois_loop():
+        while True:
+            try:
+                store.lookup()
+            except Exception as e:  # opsiyonel bilgi
+                log.info("scan: whois failed: %s", e)
+            time.sleep(300)
+    threading.Thread(target=whois_loop, daemon=True, name="scan-whois").start()
+    log.info("scan reports accepted on :%d/scan from %s", SCAN_PORT, ", ".join(sorted(allowed)) or "-")
+
+
+class ScanCollector:
+    def __init__(self, store):
+        self.s = store
+
+    def collect(self):
+        st = self.s
+        now = time.time()
+        with st.lock:
+            packets, opened, last = dict(st.packets), dict(st.open), st.last_report
+            ports = {k: sum(n for _, n in v) for k, v in st.ports.items()}
+            n_ips = len(st.ips)
+            open_ips = dict(st.open_ips)
+        tot = CounterMetricFamily("keenetic_scan_packets", "Connection attempts from the internet (TCP SYN, UDP, ICMP echo) "
+                                  "to the router's WAN address; ports outside the service list are port=\"other\"",
+                                  labels=["proto", "port", "service"])
+        for (proto, port, svc), n in packets.items():
+            tot.add_metric([proto, port, svc], n)
+        op = CounterMetricFamily("keenetic_scan_open_replies", "SYN-ACK replies the router sent to the internet: "
+                                 "ports that answer from outside (router service or port forwarding)",
+                                 labels=["port", "service"])
+        for (port, svc), n in opened.items():
+            op.add_metric([port, svc], n)
+        osrc = GaugeMetricFamily("keenetic_scan_open_sources", "Distinct addresses that reached an open port in the last 24 h",
+                                 labels=["port", "service"])
+        per = {}
+        for (port, ip) in open_ips:
+            per[port] = per.get(port, 0) + 1
+        for port, n in per.items():
+            osrc.add_metric([str(port), SCAN_SERVICES.get(("tcp", port), "")], n)
+        top = GaugeMetricFamily("keenetic_scan_port_recent", "Attempts per port in the last 24 h (top 30)",
+                                labels=["proto", "port", "service"])
+        for (proto, port), n in sorted(ports.items(), key=lambda kv: -kv[1])[:30]:
+            top.add_metric([proto, str(port) if proto != "icmp" else "-", SCAN_SERVICES.get((proto, port), "")], n)
+        src = GaugeMetricFamily("keenetic_scan_source_packets", "Attempts per source address in the last 24 h (top 50), "
+                                "with country, network and most tried ports",
+                                labels=["ip", "country", "network", "ports", "first", "last"])
+        fmt = lambda x: time.strftime("%Y-%m-%d %H:%M", time.gmtime(x + st.offset))
+        for ip, e in st.top_ips():
+            asn, cc, name, _ = st.whois.get(ip, ("", "", "", 0))
+            tried = sorted(e["ports"].items(), key=lambda kv: -kv[1])
+            plist = ", ".join((f"{p}/{pr}" if pr != "icmp" else "ping") for (pr, p), _ in tried[:6])
+            if len(tried) > 6:
+                plist += f" (+{len(tried) - 6})"
+            src.add_metric([ip, cc, f"AS{asn} {name}" if asn else "", plist, fmt(e["first"]), fmt(e["last"])], e["n"])
+        # Rapor hiç gelmediyse (script kurulu değil) seri yok: panoda 0 yerine "kurulu değil" görünür
+        ips = GaugeMetricFamily("keenetic_scan_sources", "Distinct source addresses in the last 24 h")
+        lr = GaugeMetricFamily("keenetic_scan_last_report_seconds", "Time of the last report from the router script")
+        if last:
+            ips.add_metric([], n_ips)
+            lr.add_metric([], last)
+        yield from (tot, op, osrc, top, src, ips, lr)
+
+
 if __name__ == "__main__":
     if not PASSWORD:
         log.warning("KEENETIC_PASSWORD is empty")
@@ -1961,6 +2167,10 @@ if __name__ == "__main__":
         survey.start()
     if RADIO_INTERFACES:
         radio.start()
+    if SCAN_PORT:
+        scans = ScanStore()
+        scan_server(scans)
+        REGISTRY.register(ScanCollector(scans))
     start_http_server(PORT)
     log.info("Exporter on :%d/metrics, target %s", PORT, HOST)
     while True:

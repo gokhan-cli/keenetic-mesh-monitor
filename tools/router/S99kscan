@@ -1,0 +1,40 @@
+#!/bin/sh
+# Entware başlangıç scripti: router açılınca kscan'i başlatır (start | stop | restart | status).
+# ARGS'taki adresi exporter'ın çalıştığı makinenin ev ağındaki adresiyle değiştirin. İnternet arayüzü
+# kendiliğinden bulunur; gerekirse adresten sonra yazılabilir (ör. "... /scan ppp0").
+# Süreç pid dosyasıyla izlenir: Keenetic'te script süreci adıyla (pidof kscan) bulunamıyor.
+ENABLED=yes
+ARGS="http://192.0.2.10:9878/scan"
+PIDFILE=/opt/var/run/kscan.pid
+PATH=/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+running() { [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+
+start() {
+    [ "$ENABLED" = yes ] || return 0
+    if running; then echo "kscan zaten çalışıyor (pid $(cat "$PIDFILE"))"; return 0; fi
+    mkdir -p "${PIDFILE%/*}"
+    /opt/bin/kscan $ARGS >/dev/null 2>&1 &
+    echo $! > "$PIDFILE"
+    sleep 1
+    if running; then echo "kscan başladı (pid $(cat "$PIDFILE"))"; else echo "kscan başlatılamadı"; return 1; fi
+}
+
+stop() {
+    if running; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+        # Script, başlattığı tcpdump bitince kapanır; kalp atışı döngüsünü de kendisi durdurur
+        kill $(ps | awk '/[t]cpdump -l -n -q -tt -i/ {print $1}') 2>/dev/null
+        sleep 1
+    fi
+    rm -f "$PIDFILE"
+    echo "kscan durdu"
+}
+
+case "$1" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; start ;;
+    status) if running; then echo "kscan çalışıyor (pid $(cat "$PIDFILE"))"; else echo "kscan çalışmıyor"; exit 1; fi ;;
+    *) echo "kullanım: $0 {start|stop|restart|status}"; exit 1 ;;
+esac

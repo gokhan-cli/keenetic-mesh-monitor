@@ -751,3 +751,62 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-new-open-port
+        title: İnternetten yeni açık port
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "🟠 Router internetten {{ .Labels.port }}{{ if .Labels.service }} ({{ .Labels.service }}){{ end }} portunda yanıt veriyor"
+          description: "Son 30 günde görülmemiş bir port internetten gelen bağlantıya yanıt verdi. Router'ın bir servisi (uzaktan yönetim, VPN sunucusu) ya da bir port yönlendirmesi internete açık. Bilerek açmadıysanız router'da kapatın. Ayrıntı: Güvenlik → İnternetten bağlantı denemeleri."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Prometheus geçmişine bakar: exporter yeniden başlayınca tekrarlamaz; kayıt yeniyken (ilk gün) susar
+              expr: >-
+                group by (port, service) (keenetic_scan_open_replies_total)
+                unless on(port) group by (port) (last_over_time(keenetic_scan_open_replies_total[30d] offset 10m))
+                and on() group(last_over_time(keenetic_scan_last_report_seconds[1h] offset 1d))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-report-stale
+        title: Bağlantı denemesi kaydı durdu
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info }
+        annotations:
+          summary: "🔵 Router'daki kscan scripti 15 dakikadır rapor göndermiyor"
+          description: "İnternetten gelen bağlantı denemeleri kaydedilmiyor. Router'da kontrol edin: /opt/etc/init.d/S99kscan status (gerekirse restart)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              # Yalnız daha önce rapor gelmişse; router yeniden başlarken kısa boşluklar uyarı üretmez
+              expr: '(time() - keenetic_scan_last_report_seconds > 600) and on() keenetic_up == 1'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

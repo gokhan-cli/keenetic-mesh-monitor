@@ -111,6 +111,8 @@ scrape_configs:
 | `keenetic_vpn_enabled` / `_up` / `_uptime_seconds` | VPN tunnels (OpenVPN, WireGuard, IPsec, L2TP, PPTP, SSTP…): enabled in settings, connected, connection time |
 | `keenetic_reach_up` / `_rtt_seconds` / `_operator_up` | Reachability and response time of targets on different operators (`operator`, `target`); `_operator_up` = 1 if any of the operator's targets answers. See [Operator reachability](#operator-reachability) |
 | `keenetic_reach_outage_seconds` | Operator outages (last 30): `started` / `ended` in router time, `stop` = last hop that answered the traceroute and its owner (AS), `path` = the path. While it lasts `ended="ongoing"`; the list empties when the exporter restarts |
+| `keenetic_scan_packets_total` / `keenetic_scan_open_replies_total` | Connection attempts from the internet to the router's WAN address (`proto` = tcp (SYN), udp, icmp; `port`, `service`; ports not in the list are `port="other"`) and ports where the router answered the internet with SYN-ACK. Needs the `kscan` script on the router, see [Connection attempts from the internet](#connection-attempts-from-the-internet) |
+| `keenetic_scan_port_recent` / `keenetic_scan_source_packets` / `keenetic_scan_sources` / `keenetic_scan_open_sources` / `keenetic_scan_last_report_seconds` | Attempts per port in the last 24 h (top 30), per source IP (top 50; country, network owner, ports tried), distinct IPs, distinct IPs that reached an open port, time of the script's last report |
 | `keenetic_system_*` | CPU load, memory and uptime per device (controller and nodes) |
 | `keenetic_client_receive_bytes_total` / `_transmit_bytes_total` | Bytes downloaded / uploaded through the router per device (internet and VPN; local traffic not included). Accumulates since the router started; kept only for devices registered on the router |
 | `keenetic_application_receive_bytes_total` / `_transmit_bytes_total` | Bytes downloaded / uploaded per application, all devices (`app`, `group`, `group_id` labels; unregistered devices included). Since the exporter started |
@@ -149,6 +151,38 @@ If the internet is up but a single operator's network cannot be reached, the lin
 Status and outages are under **Overview → Internet and VPN**; an outage lasting 3 minutes sends a Telegram alert.
 Targets: `REACH_TARGETS` (`Operator=tcp:host:port`, comma separated; `icmp:address` works only if the exporter user's group is within `net.ipv4.ping_group_range`). Targets must not fall into routes published by your VPNs, otherwise the VPN itself is tested. Set `REACH_INTERVAL=0` to turn it off.
 
+## Connection attempts from the internet
+
+The router's firewall drops packets to closed ports (SYN scans, Telnet/SSH/RDP attempts) silently and does not log them. To
+see them, a small script is installed in Entware on the router: `tools/router/kscan` uses `tcpdump` on the internet interface
+to read only incoming connection requests (TCP SYN, UDP, ping) and the SYN-ACK replies the router sends to the internet. It
+looks at packet headers only and sends a summary to the exporter (port 9878) with `curl` every minute. It does not touch the
+firewall or open a port on the router. The exporter accepts reports only from the router's address (`SCAN_ALLOW` for other
+addresses, `SCAN_PORT=0` to turn it off).
+
+Installation (on the router, Entware, over SSH):
+
+```sh
+opkg install tcpdump curl
+# copy tools/router/kscan and S99kscan to the router (from the monitoring host: scp -O -P 222 ...)
+cp kscan /opt/bin/kscan && chmod +x /opt/bin/kscan
+cp S99kscan /opt/etc/init.d/S99kscan && chmod +x /opt/etc/init.d/S99kscan
+sed -i 's#192.0.2.10#<exporter-address>#' /opt/etc/init.d/S99kscan   # the exporter's LAN address
+/opt/etc/init.d/S99kscan start      # stop | restart | status
+curl -s --data-binary "" http://<exporter-address>:9878/scan   # should print "ok 0"
+```
+
+The internet interface (`ppp0` with PPPoE) is taken from the default route; if needed, add it after the address in
+`ARGS`. Because the script reports to the exporter's address, give that host a fixed IP (DHCP reservation) on the router;
+if the host has a firewall, allow 9878/tcp from the router. It uses about 7 MB of memory on the router and no noticeable
+CPU. It manages only the `tcpdump` it started and leaves any other `tcpdump` you run alone.
+
+Results are in **Security → Connection attempts from the internet**: attempts per hour, most tried ports, top source IPs
+(country and network owner from Team Cymru whois) and the ports the router answers from the internet. Almost all attempts
+come from bots that scan every address on the internet all the time, so Telegram alerts only when a port not seen before
+answers the internet, not for each attempt. UDP counts are approximate (some reply traffic may be counted); IPv6 attempts
+are not counted.
+
 ## Telegram alerts
 
 Alerts are sent by Grafana's own alerting and set up from files: `grafana/provisioning/alerting/telegram.yml` defines the connection, `grafana/alerting/<lang>.yml` the rules and the message template (at start Grafana loads only the file of `KEENETIC_LANG`).
@@ -184,6 +218,8 @@ If the token is empty or the settings are wrong, Grafana does not start (`docker
 | 🟠 Restarted | A device's uptime reset in the last 10 minutes |
 | 🔴 VPN connection lost | A tunnel enabled in settings is not connected for 3 minutes (disabled tunnels raise no alert) |
 | 🟠 Operator unreachable | With the internet up, none of an operator's targets answer for 3 minutes; the message includes where the traceroute path breaks and the path ([Operator reachability](#operator-reachability)) |
+| 🟠 Router answers from the internet on port X | A port not seen in the last 30 days answers a connection from the internet, one message (a router service or port forwarding is open to the internet). Needs `kscan` |
+| 🔵 kscan stopped reporting | The `kscan` script on the router has not reported for 15 minutes |
 | 🟠 Radio overheating | A Wi-Fi radio stays above 80 °C for 15 minutes (normally 50–65 °C) |
 | 🏠 Came home | A Wi-Fi device not seen in the previous 4 hours joins the network, one message (no "Resolved"). Wired devices are not included; no alert if the exporter or router was mostly off during those 4 hours |
 | 🔴 Service stopped | A service enabled in settings that ran in the last hour (except those you disabled in the UI) stops for 3 minutes, or a background process that is not a service (e.g. tailscaled) disappears. VPN, PPPoE (they have their own alerts) and on-demand services (iperf3, LLDP) excluded |

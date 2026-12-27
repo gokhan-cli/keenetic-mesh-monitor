@@ -706,3 +706,60 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-new-open-port
+        title: Новый порт, открытый в интернет
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "🟠 Роутер отвечает из интернета на порту {{ .Labels.port }}{{ if .Labels.service }} ({{ .Labels.service }}){{ end }}"
+          description: "Порт, не встречавшийся за последние 30 дней, ответил на подключение из интернета. Служба роутера (удалённое управление, VPN-сервер) или проброс порта открыты в интернет. Если вы не открывали его намеренно, закройте на роутере. Подробнее: Безопасность → Попытки подключения из интернета."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group by (port, service) (keenetic_scan_open_replies_total)
+                unless on(port) group by (port) (last_over_time(keenetic_scan_open_replies_total[30d] offset 10m))
+                and on() group(last_over_time(keenetic_scan_last_report_seconds[1h] offset 1d))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-report-stale
+        title: Отчёты о попытках подключения прекратились
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info }
+        annotations:
+          summary: "🔵 Скрипт kscan на роутере не отправляет отчёты 15 минут"
+          description: "Попытки подключения из интернета не записываются. Проверьте на роутере: /opt/etc/init.d/S99kscan status (при необходимости restart)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: '(time() - keenetic_scan_last_report_seconds > 600) and on() keenetic_up == 1'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

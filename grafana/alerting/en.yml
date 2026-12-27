@@ -706,3 +706,60 @@ groups:
               expression: A
               conditions:
                 - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-new-open-port
+        title: New port open to the internet
+        condition: B
+        for: 0s
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: warning, notify: once }
+        annotations:
+          summary: "🟠 Router answers from the internet on port {{ .Labels.port }}{{ if .Labels.service }} ({{ .Labels.service }}){{ end }}"
+          description: "A port not seen in the last 30 days answered a connection from the internet. A router service (remote management, VPN server) or a port forwarding is open to the internet. If you did not open it on purpose, close it on the router. Details: Security → Connection attempts from the internet."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: >-
+                group by (port, service) (keenetic_scan_open_replies_total)
+                unless on(port) group by (port) (last_over_time(keenetic_scan_open_replies_total[30d] offset 10m))
+                and on() group(last_over_time(keenetic_scan_last_report_seconds[1h] offset 1d))
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: keenetic-scan-report-stale
+        title: Connection attempt reports stopped
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels: { severity: info }
+        annotations:
+          summary: "🔵 The kscan script on the router has not reported for 15 minutes"
+          description: "Connection attempts from the internet are not being recorded. Check on the router: /opt/etc/init.d/S99kscan status (restart if needed)."
+        data:
+          - refId: A
+            relativeTimeRange: { from: 600, to: 0 }
+            datasourceUid: prometheus
+            model:
+              refId: A
+              instant: true
+              expr: '(time() - keenetic_scan_last_report_seconds > 600) and on() keenetic_up == 1'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }

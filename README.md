@@ -119,6 +119,8 @@ scrape_configs:
 | `keenetic_vpn_enabled` / `_up` / `_uptime_seconds` | VPN tünelleri (OpenVPN, WireGuard, IPsec, L2TP, PPTP, SSTP…): ayarda açık mı, bağlı mı, bağlı kalma süresi |
 | `keenetic_reach_up` / `_rtt_seconds` / `_operator_up` | Farklı operatörlerdeki hedeflere erişim ve yanıt süresi (`operator`, `target`); operatörün hedeflerinden biri yanıt veriyorsa `_operator_up` = 1. Bkz. [Operatör erişimi](#operatör-erişimi) |
 | `keenetic_reach_outage_seconds` | Operatöre erişim kesintileri (son 30): `started` / `ended` router saatiyle, `stop` = traceroute'ta yanıt veren son durak ve sahibi (AS), `path` = yol. Devam edende `ended="ongoing"`; exporter yeniden başlayınca liste boşalır |
+| `keenetic_scan_packets_total` / `keenetic_scan_open_replies_total` | İnternetten router'ın WAN adresine gelen bağlantı denemeleri (`proto` = tcp (SYN), udp, icmp; `port`, `service`; listede olmayan portlar `port="other"`) ve router'ın internete SYN-ACK ile yanıt verdiği portlar. Router'daki `kscan` scripti gerekir, bkz. [İnternetten bağlantı denemeleri](#i̇nternetten-bağlantı-denemeleri) |
+| `keenetic_scan_port_recent` / `keenetic_scan_source_packets` / `keenetic_scan_sources` / `keenetic_scan_open_sources` / `keenetic_scan_last_report_seconds` | Son 24 saatte port başına deneme (ilk 30), kaynak IP başına deneme (ilk 50; ülke, ağ sahibi, denenen portlar), farklı IP sayısı, açık porta ulaşan farklı IP, scriptin son raporu |
 | `keenetic_system_*` | Cihaz başına (controller ve node'lar) CPU yükü, bellek ve açık kalma süresi |
 | `keenetic_client_receive_bytes_total` / `_transmit_bytes_total` | Cihaz başına router üzerinden indirilen / yüklenen bayt (internet ve VPN; yerel ağ içi trafik dahil değil). Router açıldığından beri birikir; yalnız router'da kayıtlı cihazlar için tutulur |
 | `keenetic_application_receive_bytes_total` / `_transmit_bytes_total` | Uygulama başına indirilen / yüklenen bayt, tüm cihazlar (`app`, `group` etiketleri; kayıtsız cihazlar dahil). Exporter açıldıktan sonrası |
@@ -165,6 +167,38 @@ Hedefler `REACH_TARGETS` ile değiştirilebilir (`Operatör=tcp:ad:port`, virgü
 kullanıcısının grubu `net.ipv4.ping_group_range` içindeyse çalışır). Hedefler VPN'lerin yayınladığı rotalara düşmemeli, yoksa
 VPN'in kendisi denetlenir. Kapatmak için `REACH_INTERVAL=0`.
 
+## İnternetten bağlantı denemeleri
+
+Router'ın güvenlik duvarı kapalı portlara gelen paketleri (SYN taramaları, Telnet/SSH/RDP denemeleri) sessizce atar ve
+kaydetmez. Bunları görmek için router'daki Entware'e küçük bir script kurulur: `tools/router/kscan`, `tcpdump` ile internet
+arayüzünde yalnız dışarıdan gelen bağlantı açma isteklerini (TCP SYN, UDP, ping) ve router'ın internete verdiği SYN-ACK
+yanıtlarını okur, yalnız paket başlıklarına bakar ve dakikada bir özetini `curl` ile exporter'a (port 9878) gönderir. Güvenlik
+duvarına dokunmaz, router'da port açmaz. Exporter yalnız router'ın adresinden gelen raporu kabul eder (başka adresler için
+`SCAN_ALLOW`, kapatmak için `SCAN_PORT=0`).
+
+Kurulum (router'da Entware, SSH ile):
+
+```sh
+opkg install tcpdump curl
+# tools/router/kscan ve S99kscan dosyalarını router'a kopyalayın (K-MONITOR'dan: scp -O -P 222 ...)
+cp kscan /opt/bin/kscan && chmod +x /opt/bin/kscan
+cp S99kscan /opt/etc/init.d/S99kscan && chmod +x /opt/etc/init.d/S99kscan
+sed -i 's#192.0.2.10#<exporter-adresi>#' /opt/etc/init.d/S99kscan   # exporter'ın ev ağındaki adresi
+/opt/etc/init.d/S99kscan start      # stop | restart | status
+curl -s --data-binary "" http://<exporter-adresi>:9878/scan   # "ok 0" yazmalı
+```
+
+İnternet arayüzü (PPPoE'de `ppp0`) varsayılan rotadan kendiliğinden bulunur; gerekirse `ARGS`'ta adresten sonra
+yazılabilir. Script exporter'ın adresine rapor gönderdiği için o makineye router'da sabit IP (DHCP rezervasyonu) verin;
+makinede güvenlik duvarı varsa router'dan 9878/tcp'ye izin verin. Router'da yaklaşık 7 MB bellek kullanır, işlemci yükü
+fark edilmez. Yalnız kendi başlattığı `tcpdump`'ı yönetir, elle çalıştırılan başka `tcpdump`'lara dokunmaz.
+
+Sonuçlar **Güvenlik → İnternetten bağlantı denemeleri** bölümündedir: saatlik deneme, en çok denenen portlar, en çok deneyen
+IP'ler (ülke ve ağ sahibi Team Cymru whois ile) ve router'ın internetten yanıt verdiği portlar. Denemelerin neredeyse tamamı
+internetin her adresini sürekli tarayan botlardır; bu yüzden her deneme için değil, yalnız daha önce görülmemiş bir port
+internete yanıt verince Telegram uyarısı gelir. UDP sayımı yaklaşıktır (yanıt trafiğinin bir kısmı da sayılabilir); IPv6
+denemeleri sayılmaz.
+
 ## Telegram uyarıları
 
 Uyarılar Grafana'nın kendi uyarı sistemiyle gönderilir ve dosyalardan kurulur:
@@ -202,6 +236,8 @@ Token boşsa ya da ayarlar hatalıysa Grafana açılmaz (`docker logs grafana` i
 | 🟠 Yeniden başladı | Bir cihazın açık kalma süresi son 10 dk'da sıfırlandıysa |
 | 🔴 VPN bağlantısı koptu | Ayarda açık bir tünel 3 dk boyunca bağlı değilse (kapalı tüneller uyarı üretmez) |
 | 🟠 Operatöre erişilemiyor | İnternet açıkken bir operatörün tüm hedefleri 3 dk yanıt vermezse; mesajda traceroute'ta yolun kesildiği yer ve yol bulunur ([Operatör erişimi](#operatör-erişimi)) |
+| 🟠 Router internetten X portunda yanıt veriyor | Son 30 günde görülmemiş bir port internetten gelen bağlantıya yanıt verirse, tek mesaj (router servisi ya da port yönlendirmesi internete açık). `kscan` gerekir |
+| 🔵 kscan rapor göndermiyor | Router'daki `kscan` scripti 15 dk rapor göndermezse |
 | 🟠 Radyo ısınıyor | Bir Wi-Fi radyosu 15 dk boyunca 80 °C üzerindeyse (normalde 50–65 °C) |
 | 🏠 Eve geldi | Önceki 4 saatte hiç görülmeyen bir Wi-Fi cihazı ağa bağlanınca, tek mesaj ("Düzeldi" gelmez). Kablolu cihazlar dahil değil; exporter ya da router o 4 saatte çoğunlukla kapalıysa uyarı üretmez |
 | 🔴 Servis durdu | Son 1 saatte çalışan, ayarlarda açık bir servis (arayüzden kapattıklarınız hariç) 3 dk durursa ya da servis olmayan bir süreç (ör. tailscaled) kaybolursa. VPN, PPPoE (kendi uyarıları var) ve isteğe bağlı çalışanlar (iperf3, LLDP) hariç |

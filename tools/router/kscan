@@ -1,0 +1,72 @@
+#!/bin/sh
+# kscan: internetten router'a gelen bağlantı denemelerini (TCP SYN, UDP, ping) ve router'ın
+# internete yanıt verdiği portları dakikada bir keenetic-mesh-monitor exporter'ına gönderir.
+# Yalnız paket başlıkları okunur, içerik kaydedilmez; güvenlik duvarına dokunulmaz.
+# Gerekenler (Entware): tcpdump, curl.
+#
+#   kscan http://<exporter-adresi>:9878/scan [arayüz]
+# Arayüz verilmezse varsayılan rotanın arayüzü kullanılır (PPPoE'de ppp0).
+URL="$1"
+IFARG="$2"
+[ -n "$URL" ] || { echo "kullanım: $0 http://EXPORTER:9878/scan [arayüz]" >&2; exit 1; }
+
+wan_if() { [ -n "$IFARG" ] && echo "$IFARG" || ip -4 route show default 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}'; }
+wan_ip() { ip -4 -o addr show "$1" 2>/dev/null | awk '{sub("/.*", "", $4); print $4; exit}'; }
+# Yalnız bu scriptin başlattığı tcpdump (elle çalıştırılan başka tcpdump'lara dokunulmaz)
+stop_dump() { kill $(ps | awk '/[t]cpdump -l -n -q -tt -i/ {print $1}') 2>/dev/null; }
+
+# Yanıt trafiğinde kaynak olabilecek UDP portları: bunlardan gelen paketler deneme sayılmaz.
+# DNS, NTP, QUIC, IPsec, DNS-over-QUIC, OpenVPN, STUN/TURN, WireGuard, Google STUN, RustDesk
+UDPX=""
+for p in 53 123 443 500 853 1194 3478 3479 4500 5349 51820; do UDPX="${UDPX:+$UDPX or }src port $p"; done
+UDPX="$UDPX or src portrange 19302-19309 or src portrange 21116-21119"
+
+# Dakikada bir: "proto<TAB>port<TAB>adres<TAB>sayı" satırları. proto=open ise router o porttan
+# internete SYN-ACK ile yanıt vermiştir (router servisi ya da port yönlendirmesi).
+AWK='
+function addr(x,  a) { split(x, a, "."); return a[1] "." a[2] "." a[3] "." a[4] }
+function port(x,  a, n) { n = split(x, a, "."); return a[n] }
+function flush(  k, cmd) {
+  cmd = "curl -s -m 15 -o /dev/null --data-binary @- \"" url "\""
+  for (k in c) print k "\t" c[k] | cmd
+  close(cmd)
+  delete c
+}
+{
+  for (i = 1; i <= NF && $i != "IP"; i++) ;
+  if (i > NF) next
+  t = int($1); s = $(i + 1); d = $(i + 3); sub(/:$/, "", d); k = $(i + 4)
+  if (k == "tcp") {
+    if (index(s, wan ".") == 1) key = "open\t" port(s) "\t" addr(d)
+    else key = "tcp\t" port(d) "\t" addr(s)
+  } else if (k == "UDP,") key = "udp\t" port(d) "\t" addr(s)
+  else if (k == "ICMP") key = "icmp\t0\t" s
+  else next
+  c[key]++
+  if (!due) due = t + 60
+  if (t >= due) { flush(); due = t + 60 }
+}'
+
+# Kalp atışı: paket gelmese de exporter scriptin çalıştığını görsün. İnternet arayüzü ya da adresi
+# değişince tcpdump yeniden başlatılır (süzgeç adrese bağlı).
+(
+  last=""
+  while sleep 60; do
+    cur="$(wan_if) $(wan_ip "$(wan_if)")"
+    if [ -n "$last" ] && [ "$cur" != "$last" ]; then stop_dump; fi
+    last=$cur
+    curl -s -m 10 -o /dev/null --data-binary "" "$URL"
+  done
+) &
+HB=$!
+trap 'kill $HB 2>/dev/null; stop_dump; exit 0' TERM INT
+
+while :; do
+  IF=$(wan_if)
+  WAN=$(wan_ip "$IF")
+  if [ -z "$WAN" ]; then sleep 10; continue; fi
+  tcpdump -l -n -q -tt -i "$IF" -s 96 \
+    "(dst host $WAN and (tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn or icmp[icmptype] == icmp-echo or (udp and dst portrange 1-32767 and not ($UDPX)))) or (src host $WAN and tcp[tcpflags] & (tcp-syn|tcp-ack) == (tcp-syn|tcp-ack))" \
+    2>/dev/null | awk -v url="$URL" -v wan="$WAN" "$AWK"
+  sleep 5
+done
